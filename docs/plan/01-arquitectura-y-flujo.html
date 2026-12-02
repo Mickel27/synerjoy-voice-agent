@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Arquitectura & Flujo del Excel — Synerjoy AI CCaaS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(12px); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+
+  <!-- Top Navigation -->
+  <nav class="sticky top-0 z-50 border-b border-slate-800/80 glass">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">SJ</a>
+        <div>
+          <span class="font-bold tracking-tight text-white">Synerjoy AI</span>
+          <span class="ml-2 text-xs px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">Módulo 01</span>
+        </div>
+      </div>
+      <div class="hidden md:flex items-center gap-1 text-sm font-medium">
+        <a href="index.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">1. Resumen</a>
+        <a href="01-arquitectura-y-flujo.html" class="px-3 py-2 rounded-lg bg-slate-800 text-sky-400">2. Arquitectura & Excel</a>
+        <a href="02-modelos-ia.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">3. Modelos de IA</a>
+        <a href="03-costos-y-calculadora.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">4. Costos & ROI</a>
+        <a href="04-plan-desarrollo.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">5. Roadmap</a>
+        <a href="05-normativa-y-riesgos.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">6. Ley 2300 & Riesgos</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-14">
+
+    <div>
+      <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Ingeniería del Sistema</span>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-white mt-1">Arquitectura Extremo a Extremo y Ciclo Diario del Excel</h1>
+      <p class="text-slate-400 mt-2 max-w-3xl">
+        Cómo transformar un archivo plano `.xlsx` cada mañana en miles de conversaciones concurrentes con latencia sub-500ms, cero alucinaciones de cifras y retorno estructurado para Synerjoy.
+      </p>
+    </div>
+
+    <!-- Visual Architecture Pipeline -->
+    <section class="p-7 rounded-2xl bg-slate-900 border border-slate-800">
+      <h2 class="text-lg font-bold text-white mb-6">Diagrama de Bloques de Baja Latencia (Arquitectura Recomendada)</h2>
+      
+      <div class="grid lg:grid-cols-5 gap-4 items-stretch text-xs">
+        <!-- Step 1 -->
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between">
+          <div>
+            <div class="text-sky-400 font-bold uppercase mb-2">1. Ingesta & ETL</div>
+            <div class="font-semibold text-white text-sm mb-2">Excel Masivo Diario</div>
+            <p class="text-slate-400 leading-relaxed">Subida Web o lectura SFTP automática (6:45 AM). FastAPI + Polars valida columnas, limpia teléfonos y calcula pisos de negociación.</p>
+          </div>
+          <div class="mt-4 pt-2 border-t border-slate-800 font-mono text-[11px] text-slate-500">PostgreSQL + S3/R2</div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="p-4 rounded-xl bg-slate-950 border border-amber-500/30 flex flex-col justify-between">
+          <div>
+            <div class="text-amber-400 font-bold uppercase mb-2">2. Motor Reglas & Cola</div>
+            <div class="font-semibold text-white text-sm mb-2">Filtro Ley 2300 + Dialer</div>
+            <p class="text-slate-400 leading-relaxed">Descarta festivos, fuera de horario y deudores ya contactados en los últimos 7 días. Encola en Redis manteniendo $N$ canales SIP llenos.</p>
+          </div>
+          <div class="mt-4 pt-2 border-t border-slate-800 font-mono text-[11px] text-amber-400/80">Redis + Celery / BullMQ</div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="p-4 rounded-xl bg-slate-950 border border-indigo-500/30 flex flex-col justify-between">
+          <div>
+            <div class="text-indigo-400 font-bold uppercase mb-2">3. Capa Telefonía</div>
+            <div class="font-semibold text-white text-sm mb-2">SIP Trunk + AMD</div>
+            <p class="text-slate-400 leading-relaxed">Conecta con el SBC / Troncal SIP de Synerjoy (Claro/Movistar/ETB). Detecta contestadoras automáticas (AMD) en 2.5s y corta buzones.</p>
+          </div>
+          <div class="mt-4 pt-2 border-t border-slate-800 font-mono text-[11px] text-indigo-400/80">LiveKit SIP (RTP G.711/Opus)</div>
+        </div>
+
+        <!-- Step 4 -->
+        <div class="p-4 rounded-xl bg-slate-950 border border-purple-500/40 flex flex-col justify-between">
+          <div>
+            <div class="text-purple-400 font-bold uppercase mb-2">4. Loop de Voz IA (&lt;500ms)</div>
+            <div class="font-semibold text-white text-sm mb-2">Worker Pipecat</div>
+            <p class="text-slate-400 leading-relaxed">Streaming bidireccional full-duplex: Silero VAD → Deepgram STT → LLM (con Tools de cálculo exacto) → Cartesia/ElevenLabs TTS.</p>
+          </div>
+          <div class="mt-4 pt-2 border-t border-slate-800 font-mono text-[11px] text-purple-400/80">WebSockets Streaming</div>
+        </div>
+
+        <!-- Step 5 -->
+        <div class="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 flex flex-col justify-between">
+          <div>
+            <div class="text-emerald-400 font-bold uppercase mb-2">5. Post-Call & Retorno</div>
+            <div class="font-semibold text-white text-sm mb-2">Tipificación + Pago</div>
+            <p class="text-slate-400 leading-relaxed">Guarda audio `.ogg`, extrae JSON con fecha/monto prometido, envía link PSE por WhatsApp/SMS y genera Excel de cierre para Synerjoy.</p>
+          </div>
+          <div class="mt-4 pt-2 border-t border-slate-800 font-mono text-[11px] text-emerald-400/80">Webhook / Excel Salida</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Excel Contract Design (Input vs Output) -->
+    <section class="space-y-6">
+      <div>
+        <h2 class="text-2xl font-bold text-white">Contrato de Datos del Excel Diario (Entrada vs. Salida)</h2>
+        <p class="text-sm text-slate-400 mt-1">
+          Como el Excel cambia todos los días (porque algunos clientes pagaron ayer en el banco o subieron sus días de mora), la base debe operar bajo el concepto de <strong>"Snapshot Diario Reconciliado"</strong>: si una cédula ya no viene en el Excel de hoy, se cancela cualquier reintento programado inmediatamente.
+        </p>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-6">
+        <!-- Excel Input -->
+        <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-sky-400">📥 Excel de Entrada (Sube Synerjoy 7:00 AM)</h3>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">cartera_YYYYMMDD.xlsx</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400">
+                  <th class="py-2">Columna Requerida</th>
+                  <th class="py-2">Ejemplo</th>
+                  <th class="py-2">Uso por el Agente IA</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">id_obligacion / cedula</td>
+                  <td class="py-2">1020458912 (últ. 4: 8912)</td>
+                  <td class="py-2 text-slate-400">Validación de identidad (solo pide o confirma últimos 4 dígitos antes de revelar deuda).</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">nombre_deudor</td>
+                  <td class="py-2">Carlos Andrés Gómez</td>
+                  <td class="py-2 text-slate-400">Saludo personalizado ("¿Hablo con Carlos Gómez?").</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">telefonos_autorizados</td>
+                  <td class="py-2">3001234567 | 3159876543</td>
+                  <td class="py-2 text-slate-400">Orden de prioridad de marcación si el primero está apagado.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">entidad_mandante</td>
+                  <td class="py-2">Banco Davivienda - TDC</td>
+                  <td class="py-2 text-slate-400">Carga el script legal y tono aprobado por ese banco específico.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">dias_mora / saldo_total</td>
+                  <td class="py-2">45 días / $1,850,000 COP</td>
+                  <td class="py-2 text-slate-400">Primera oferta de cobro (capital + intereses al día de hoy).</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">piso_minimo_quita</td>
+                  <td class="py-2">$1,480,000 (máx 20% dcto)</td>
+                  <td class="py-2 text-slate-400"><strong>Regla secreta del bot:</strong> solo ofrece descuento si el deudor rechaza el total.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">max_cuotas_acuerdo</td>
+                  <td class="py-2">Hasta 3 cuotas</td>
+                  <td class="py-2 text-slate-400">Tercera escalada si no puede pagar de contado con descuento.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-sky-300">fecha_max_promesa</td>
+                  <td class="py-2">Hoy + 5 días hábiles</td>
+                  <td class="py-2 text-slate-400">Impide que el cliente prometa pagar "en 2 meses".</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Excel Output -->
+        <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-emerald-400">📤 Excel de Salida (Descarga Synerjoy 7:00 PM)</h3>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">resultados_YYYYMMDD.xlsx</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400">
+                  <th class="py-2">Columna Generada</th>
+                  <th class="py-2">Ejemplo</th>
+                  <th class="py-2">Valor Operativo</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">codigo_homologado</td>
+                  <td class="py-2">PTP_CON_DESCUENTO</td>
+                  <td class="py-2 text-slate-400">Código exacto que usa el CRM de Synerjoy para cargue directo.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">contacto_efectivo_ley2300</td>
+                  <td class="py-2">TRUE (Titular verificado)</td>
+                  <td class="py-2 text-slate-400">Bloquea automáticamente a esa cédula por los próximos 7 días.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">monto_prometido_cop</td>
+                  <td class="py-2">$1,550,000</td>
+                  <td class="py-2 text-slate-400">Proyección diaria de recaudo esperado para gerencia de cartera.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">fecha_compromiso</td>
+                  <td class="py-2">2026-12-03</td>
+                  <td class="py-2 text-slate-400">Permite agendar recordatorio automático si autorizó canal.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">causal_no_pago</td>
+                  <td class="py-2">DESEMPLEO / RETRASO_NOMINA</td>
+                  <td class="py-2 text-slate-400">Analítica de cartera para el banco mandante.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">sentimiento_cliente</td>
+                  <td class="py-2">COLABORADOR / MOLESTO</td>
+                  <td class="py-2 text-slate-400">Detecta riesgo de queja ante Superfinanciera/Defensor del Consumidor.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">duracion_seg / costo_usd</td>
+                  <td class="py-2">118 seg / $0.094 USD</td>
+                  <td class="py-2 text-slate-400">Auditoría transparente de costos por campaña/mandante.</td>
+                </tr>
+                <tr>
+                  <td class="py-2 font-mono text-emerald-300">url_grabacion_audio</td>
+                  <td class="py-2">https://auditoria.../call_98.mp3</td>
+                  <td class="py-2 text-slate-400">Link firmado para auditoría de calidad y soporte jurídico del acuerdo.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- State Machine inside the Call -->
+    <section class="p-7 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800">
+      <h2 class="text-xl font-bold text-white mb-2">Clave Técnica Crítica: Máquina de Estados Conversacional (No un solo "Mega-Prompt")</h2>
+      <p class="text-sm text-slate-400 mb-6">
+        Si pones todo en un solo prompt gigante, el LLM puede revelar el descuento máximo desde el segundo 5 o dar datos de deuda al hermano del titular (violando Habeas Data). Debes usar <strong>nodos de estado (Pipecat Flows / LangGraph)</strong> donde el prompt cambia según la etapa:
+      </p>
+
+      <div class="grid md:grid-cols-4 gap-4 text-xs">
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-700">
+          <div class="font-bold text-sky-400 mb-1">NODO A: Identificación</div>
+          <p class="text-slate-300">El LLM <strong>no conoce aún el monto de la deuda</strong> en su contexto. Solo sabe el nombre buscado y la entidad. Si contestan "él no vive aquí", tipifica <code>TERCERO_EQUIVOCADO</code> y se despide sin revelar que es cobro de mora.</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-700">
+          <div class="font-bold text-indigo-400 mb-1">NODO B: Aviso Grabación + KYC</div>
+          <p class="text-slate-300">Informa que la llamada es grabada en representación de Synerjoy y el Banco X. Pide confirmar año de nacimiento o últimos dígitos de cédula. Si coincide (vía <code>verify_identity()</code> tool), pasa al Nodo C.</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-700">
+          <div class="font-bold text-purple-400 mb-1">NODO C: Escalera de Negociación</div>
+          <p class="text-slate-300">Inyecta variables financieras. <strong>Intento 1:</strong> Pago total hoy/esta semana. <strong>Intento 2 (si objeta):</strong> Invoca <code>calcular_descuento()</code> en Python (cero errores aritméticos). <strong>Intento 3:</strong> Plan de cuotas.</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-700">
+          <div class="font-bold text-emerald-400 mb-1">NODO D: Formalización Legal</div>
+          <p class="text-slate-300">Lee el resumen legal del acuerdo ("Queda registrado su compromiso por $X para el día Y a través del botón PSE oficial del banco") y pide un "Sí, acepto" explícito grabado en voz antes de colgar.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- From Zero Telecom + Voice AI Pipeline Guide -->
+    <section class="p-7 rounded-2xl bg-slate-900 border border-sky-500/30 space-y-6">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Guía Desde Cero (Nivel Telecom Básico)</span>
+        <h2 class="text-2xl font-bold text-white mt-1">¿Cómo viaja realmente la voz desde tu código Python hasta el celular del deudor?</h2>
+        <p class="text-sm text-slate-400 mt-1">
+          Imagina que una llamada telefónica de IA tiene <strong>dos mundos conectados por un traductor</strong>: el mundo telefónico tradicional (SIP/RTP) y el mundo de internet/IA (WebSockets/Python). Así ocurre segundo a segundo:
+        </p>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-400 font-mono font-bold shrink-0">PASO 1</span>
+          <div>
+            <strong class="text-white text-sm">Tu Backend da la orden de marcar (API → LiveKit SIP)</strong>
+            <p class="text-slate-400 mt-1">Tu servidor Python lee una fila del Excel (ej. <code>+573001234567</code>, deuda <code>$850,000</code>). Llama a la API de LiveKit diciendo: <em>"Crea una sala de audio virtual privada, mete a mi Agente Python dentro, y marca a este celular usando la Troncal SIP de Synerjoy"</em>.</p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-400 font-mono font-bold shrink-0">PASO 2</span>
+          <div>
+            <strong class="text-white text-sm">El "Puente" Telefónico: ¿Qué es una Troncal SIP y qué es RTP?</strong>
+            <p class="text-slate-400 mt-1"><strong>SIP</strong> es solo la señalización (como decir "marca este número", "está timbrando", "contestaron", "colgaron"). Una vez el deudor contesta su celular Claro/Movistar, se abre un túnel de audio llamado <strong>RTP</strong> (paquetitos de audio de 20 milisegundos). <strong>LiveKit SIP</strong> recibe ese audio telefónico del SBC de Synerjoy y lo convierte automáticamente en audio digital limpio para tu código Python.</p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-purple-500/20 text-purple-400 font-mono font-bold shrink-0">PASO 3</span>
+          <div>
+            <strong class="text-white text-sm">Escuchar y saber cuándo callarse (VAD + STT en Streaming)</strong>
+            <p class="text-slate-400 mt-1">Cuando el deudor dice <em>"Aló, ¿quién habla?"</em>, el audio entra por streaming a dos piezas simultáneas: <strong>Silero VAD</strong> (detecta el instante exacto en que la persona dejó de hablar o si te está interrumpiendo) y <strong>Deepgram Nova-3</strong> (va transcribiendo palabra por palabra en vivo en ~150 ms, sin esperar a que termine la llamada).</p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-400 font-mono font-bold shrink-0">PASO 4</span>
+          <div>
+            <strong class="text-white text-sm">Pensar y Validar Reglas (LLM Gemini 4 Hydrogen + Tools Python)</strong>
+            <p class="text-slate-400 mt-1">Apenas el VAD confirma que el cliente terminó su frase, el texto llega a <strong>Gemini 4 Hydrogen (<code>thinking_level: low</code>)</strong>. Si el cliente pide descuento, el modelo no inventa el valor: ejecuta una función Python tuya (<code>calcular_descuento()</code>) y empieza a generar la respuesta palabra por palabra (streaming) en ~220 ms.</p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-400 font-mono font-bold shrink-0">PASO 5</span>
+          <div>
+            <strong class="text-white text-sm">Hablar en Tiempo Real (TTS Streaming → RTP → Celular)</strong>
+            <p class="text-slate-400 mt-1">Tu código no espera a que el LLM termine todo el párrafo. Apenas llegan las primeras 4 o 5 palabras, las manda por WebSocket a <strong>Cartesia Sonic-2 / ElevenLabs</strong>. En ~80 ms devuelve el primer fragmento de voz colombiana, LiveKit lo inyecta en el canal RTP y el deudor lo escucha en su celular. <strong>Tiempo total desde que el deudor calla hasta que la IA responde: ~450 milisegundos.</strong></p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-rose-500/30 flex gap-4 items-start">
+          <span class="px-2.5 py-1 rounded bg-rose-500/20 text-rose-400 font-mono font-bold shrink-0">EXTRA</span>
+          <div>
+            <strong class="text-white text-sm">¿Qué pasa si el deudor interrumpe a la IA a mitad de frase (Barge-in)?</strong>
+            <p class="text-slate-400 mt-1">El VAD escucha voz humana mientras el bot habla → cancela instantáneamente el stream de audio del TTS en &lt;100 ms (el bot se calla como un humano educado) → escucha la nueva frase del deudor y retoma el ciclo desde el Paso 3.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="flex justify-between items-center pt-6 border-t border-slate-900">
+      <a href="index.html" class="text-sm text-slate-400 hover:text-white">← Volver al Resumen Maestro</a>
+      <a href="02-modelos-ia.html" class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition">Siguiente: Mejores Modelos de IA →</a>
+    </div>
+
+  </main>
+</body>
+</html>

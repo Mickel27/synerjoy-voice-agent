@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Modelos de IA Calidad/Precio — Synerjoy AI CCaaS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(12px); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+
+  <!-- Top Navigation -->
+  <nav class="sticky top-0 z-50 border-b border-slate-800/80 glass">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white">SJ</a>
+        <div>
+          <span class="font-bold tracking-tight text-white">Synerjoy AI</span>
+          <span class="ml-2 text-xs px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Módulo 02</span>
+        </div>
+      </div>
+      <div class="hidden md:flex items-center gap-1 text-sm font-medium">
+        <a href="index.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">1. Resumen</a>
+        <a href="01-arquitectura-y-flujo.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">2. Arquitectura & Excel</a>
+        <a href="02-modelos-ia.html" class="px-3 py-2 rounded-lg bg-slate-800 text-indigo-400">3. Modelos de IA</a>
+        <a href="03-costos-y-calculadora.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">4. Costos & ROI</a>
+        <a href="04-plan-desarrollo.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">5. Roadmap</a>
+        <a href="05-normativa-y-riesgos.html" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-900 transition">6. Ley 2300 & Riesgos</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-14">
+
+    <div>
+      <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">Selección de Modelos 2026</span>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-white mt-1">Mejores Modelos de IA en Relación Calidad / Precio / Latencia</h1>
+      <p class="text-slate-400 mt-2 max-w-3xl">
+        En llamadas telefónicas de cobranza, un modelo "muy inteligente pero lento" (como modelos de razonamiento pesado) <strong>destruye la llamada</strong> porque genera silencios de 2.5 segundos y la gente cuelga creyendo que es una grabación robótica. Necesitas velocidad sub-500ms y español colombiano impecable.
+      </p>
+    </div>
+
+    <!-- Architecture Decision: Pipeline vs Speech-to-Speech -->
+    <section class="grid lg:grid-cols-2 gap-6">
+      <div class="p-6 rounded-2xl bg-emerald-950/20 border border-emerald-500/40">
+        <div class="flex items-center justify-between mb-3">
+          <span class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">GANADOR RECOMENDADO PARA COBRANZA</span>
+          <span class="text-emerald-400 font-bold text-sm">~$0.038 – $0.058 / min</span>
+        </div>
+        <h2 class="text-xl font-bold text-white mb-2">Opción A: Pipeline Modular en Cascada (STT → LLM → TTS)</h2>
+        <p class="text-sm text-slate-300 leading-relaxed mb-4">
+          Conectas el mejor oído, el cerebro rápido más económico y una voz clonada colombiana por WebSockets.
+        </p>
+        <ul class="space-y-2 text-xs text-slate-300">
+          <li>✅ <strong>Control Financiero y Jurídico Total:</strong> Tienes el texto exacto intermedio antes de que el bot hable para bloquear promesas prohibidas o palabras indebidas.</li>
+          <li>✅ <strong>Voz 100% Colombiana Personalizada:</strong> Puedes clonar la voz real del mejor gestor de Synerjoy (con consentimiento) en Cartesia o ElevenLabs.</li>
+          <li>✅ <strong>Pronunciación Exacta de Cifras y Cédulas:</strong> Normalizas <code>$1.450.000</code> a texto antes del TTS para que jamás lea mal un número en pesos.</li>
+        </ul>
+      </div>
+
+      <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800">
+        <div class="flex items-center justify-between mb-3">
+          <span class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 text-xs font-bold">ALTERNATIVA ULTRASIMPLE</span>
+          <span class="text-amber-400 font-bold text-sm">~$0.045 – $0.22 / min</span>
+        </div>
+        <h2 class="text-xl font-bold text-white mb-2">Opción B: Modelos Nativos Speech-to-Speech (Audio-a-Audio)</h2>
+        <p class="text-sm text-slate-400 leading-relaxed mb-4">
+          Un solo modelo (<strong>Gemini Live Flash Audio</strong> u <strong>OpenAI Realtime Mini</strong>) escucha el audio directo y devuelve audio directo sin pasos intermedios.
+        </p>
+        <ul class="space-y-2 text-xs text-slate-400">
+          <li>⚡ <strong>Ventaja:</strong> Entiende el tono emocional del deudor (llanto, rabia, sarcasmo) y tiene muy baja latencia (~320ms). <em>Gemini Live Flash</em> es muy competitivo en precio.</li>
+          <li>⚠️ <strong>Desventaja en Cobranza:</strong> Catálogo cerrado de voces (suenan más neutras/mexicanas o estadounidenses hispanas que bogotanas/paisas), menor control determinístico al leer montos largos en millones de pesos, y <em>OpenAI Realtime</em> estándar encarece llamadas largas por acumulación de tokens de audio.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Layer 1: STT -->
+    <section class="space-y-4">
+      <h2 class="text-2xl font-bold text-white">1. Capa STT (Speech-to-Text: El Oído del Agente)</h2>
+      <p class="text-sm text-slate-400">En Colombia la gente dicta números de teléfono y fechas rápido, con ruido de calle/moto de fondo y modismos ("quincena", "prima", "ahorita", "plata").</p>
+      
+      <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="p-4">Modelo STT</th>
+              <th class="p-4">Costo Streaming</th>
+              <th class="p-4">Latencia</th>
+              <th class="p-4">Calidad Español CO (8kHz Telefónico)</th>
+              <th class="p-4">Veredicto</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <tr class="bg-emerald-950/15">
+              <td class="p-4 font-bold text-white">Deepgram Nova-3 <span class="block text-xs font-normal text-emerald-400">Recomendado #1</span></td>
+              <td class="p-4 font-mono text-emerald-400">~$0.0048 - $0.0077 / min</td>
+              <td class="p-4 text-sky-400">&lt; 150 ms</td>
+              <td class="p-4 text-slate-300">Sobresaliente en audio telefónico `mulaw` 8kHz y soporte de <em>Keyterm Prompting</em> (le inyectas apellidos del Excel y nombres de bancos como Bancolombia, Nequi, PSE).</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">MEJOR CALIDAD/PRECIO</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">Cartesia Ink-Whisper / Gladia</td>
+              <td class="p-4 font-mono text-slate-300">~$0.006 - $0.010 / min</td>
+              <td class="p-4 text-sky-400">~180 ms</td>
+              <td class="p-4 text-slate-400">Muy buena precisión en acentos regionales colombianos (costeño, paisa, valluno).</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-slate-800 text-slate-300 text-xs">Excelente Backup</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">Azure Speech / Google Chirp 2</td>
+              <td class="p-4 font-mono text-amber-400">~$0.016 / min</td>
+              <td class="p-4 text-slate-300">~250 - 350 ms</td>
+              <td class="p-4 text-slate-400">Alta precisión con modelo específico `es-CO`, pero cuesta el triple que Deepgram.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-slate-800 text-slate-400 text-xs">Caro a escala</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Layer 2: LLM -->
+    <section class="space-y-4">
+      <h2 class="text-2xl font-bold text-white">2. Capa LLM (El Cerebro Negociador + Post-Call Analytics)</h2>
+      <p class="text-sm text-slate-400">En una llamada de 2 minutos (~10 turnos), se consumen unos ~3,500 tokens de entrada (con caché de prompt) y ~450 tokens de salida. ¡El costo del LLM con modelos Flash/Mini es de apenas fracciones de centavo!</p>
+
+      <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="p-4">Modelo LLM</th>
+              <th class="p-4">Costo aprox. por Minuto de Llamada</th>
+              <th class="p-4">TTFT (1er Token)</th>
+              <th class="p-4">Fortaleza en Cobranza</th>
+              <th class="p-4">Rol Ideal</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <tr class="bg-emerald-950/15">
+              <td class="p-4 font-bold text-white">Gemini 4 Hydrogen <span class="block text-xs font-normal text-emerald-400">Recomendado Principal (thinking_level: low)</span></td>
+              <td class="p-4 font-mono text-emerald-400">~$0.004 – $0.006 / min</td>
+              <td class="p-4 text-sky-400">~190 – 250 ms</td>
+              <td class="p-4 text-slate-300">Inteligencia de última generación en negociación, Tool Calling estricto y Context Caching ($0.075/1M tokens) para guiones largos de bancos. Usar siempre en <code>thinking_level="low"</code> para voz en vivo.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">MOTOR EN VIVO #1</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">OpenAI GPT-4o-mini / GPT-4.1-mini</td>
+              <td class="p-4 font-mono text-emerald-400">~$0.002 – $0.005 / min</td>
+              <td class="p-4 text-sky-400">~220 – 280 ms</td>
+              <td class="p-4 text-slate-300">Muy confiable siguiendo JSON Schemas y tonos empáticos comerciales sin salirse del libreto.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-indigo-500/20 text-indigo-300 text-xs font-bold">FAILOVER ACTIVO</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">Llama 3.3 70B en Groq</td>
+              <td class="p-4 font-mono text-emerald-400">~$0.003 / min</td>
+              <td class="p-4 text-emerald-400">&lt; 120 ms (Ultra rápido)</td>
+              <td class="p-4 text-slate-400">Compensa milisegundos si usas un TTS un poco más lento. Requiere prompts muy estructurados para tool-calling.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-slate-800 text-slate-300 text-xs">Opción Ultra-Baja Latencia</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">Gemini Flash-Lite / DeepSeek V3</td>
+              <td class="p-4 font-mono text-emerald-400">&lt; $0.0008 por resumen</td>
+              <td class="p-4 text-slate-400">No crítico (Asíncrono)</td>
+              <td class="p-4 text-slate-400">Al colgar la llamada, lee toda la transcripción y genera el resumen y las columnas del Excel por casi $0.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-purple-500/20 text-purple-300 text-xs font-bold">TIPIFICADOR POST-CALL</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Layer 3: TTS -->
+    <section class="space-y-4">
+      <h2 class="text-2xl font-bold text-white">3. Capa TTS (Text-to-Speech: La Voz Colombiana que Convierte)</h2>
+      <p class="text-sm text-slate-400">
+        <strong>Atención aquí:</strong> El TTS representa entre el <strong>60% y el 75% de todo el gasto en IA</strong> de tu CCaaS, y es el factor #1 por el que un deudor decide escuchar o colgar a los 3 segundos.
+      </p>
+
+      <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="p-4">Motor TTS</th>
+              <th class="p-4">Costo por Minuto Hablado*</th>
+              <th class="p-4">Latencia TTFA</th>
+              <th class="p-4">Naturalidad Acento Colombiano</th>
+              <th class="p-4">Estrategia Recomendada</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <tr class="bg-emerald-950/15">
+              <td class="p-4 font-bold text-white">Cartesia Sonic-2 <span class="block text-xs font-normal text-emerald-400">Mejor Balance Escala</span></td>
+              <td class="p-4 font-mono text-emerald-400">~$0.015 – $0.025 / min</td>
+              <td class="p-4 text-emerald-400">40 – 90 ms (Récord)</td>
+              <td class="p-4 text-slate-300">Altísima naturalidad, respiración realista, clonación instantánea de locutor colombiano y controles de velocidad/emoción.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">PREDETERMINADO MASIVO</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">ElevenLabs Flash v2.5 <span class="block text-xs font-normal text-sky-400">Máximo Realismo Humano</span></td>
+              <td class="p-4 font-mono text-sky-400">~$0.032 – $0.045 / min <span class="block text-[10px] text-slate-500">(en plan Scale/Business)</span></td>
+              <td class="p-4 text-sky-400">~75 – 180 ms</td>
+              <td class="p-4 text-slate-300">Indistinguible de un asesor humano en Bogotá o Medellín. La entonación en preguntas y empatía sigue siendo el estándar de oro.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-sky-500/20 text-sky-300 text-xs font-bold">CARTERA DIFÍCIL / VIP</span></td>
+            </tr>
+            <tr>
+              <td class="p-4 font-bold text-white">Deepgram Aura-2 (Español) / Kokoro Self-Hosted</td>
+              <td class="p-4 font-mono text-slate-300">~$0.008 – $0.018 / min</td>
+              <td class="p-4 text-sky-400">&lt; 120 ms</td>
+              <td class="p-4 text-slate-400">Buena claridad, ligeramente menos expresiva que ElevenLabs/Cartesia en negociaciones tensas.</td>
+              <td class="p-4"><span class="px-2 py-1 rounded bg-slate-800 text-slate-300 text-xs">Recordatorios Preventivos</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-xs text-slate-500">*Nota importante de ahorro: En una llamada de 1 minuto de duración total, el bot solo habla ~50% del tiempo (30 segundos = ~450 caracteres); el otro 50% habla el cliente o hay pausas. El costo arriba ya refleja el costo efectivo por minuto de llamada conectada.</p>
+    </section>
+
+    <!-- Winning Combo Summary -->
+    <section class="p-7 rounded-2xl bg-gradient-to-r from-indigo-950/50 via-slate-900 to-emerald-950/30 border border-indigo-500/30">
+      <h3 class="text-xl font-bold text-white mb-4">Resumen: Las 2 Recetas Ganadoras para Configurar en tu CCaaS</h3>
+      <div class="grid md:grid-cols-2 gap-6 text-sm">
+        <div class="p-5 rounded-xl bg-slate-950/80 border border-slate-800">
+          <div class="text-emerald-400 font-bold text-xs uppercase mb-1">Perfil 1: "Volumen & Mora Temprana (1 a 60 días)"</div>
+          <div class="text-lg font-bold text-white mb-2">Deepgram Nova-3 + Gemini 4 Hydrogen (low) + Cartesia Sonic-2</div>
+          <p class="text-slate-400 text-xs mb-3">Latencia total ~400ms. Ideal para el 80% del Excel diario: recordatorios preventivos, acuerdos rápidos y reconfirmación de promesas.</p>
+          <div class="font-mono text-emerald-400 font-bold">Costo puro IA: ~$0.028 USD / min de llamada</div>
+        </div>
+        <div class="p-5 rounded-xl bg-slate-950/80 border border-slate-800">
+          <div class="text-sky-400 font-bold text-xs uppercase mb-1">Perfil 2: "Negociación Dura & Mora +90 días"</div>
+          <div class="text-lg font-bold text-white mb-2">Deepgram Nova-3 + Gemini 4 Hydrogen (low) + ElevenLabs Flash v2.5</div>
+          <p class="text-slate-400 text-xs mb-3">Latencia total ~480ms. Máxima calidez emocional con Professional Voice Clone colombiano para clientes renuentes con saldos altos.</p>
+          <div class="font-mono text-sky-400 font-bold">Costo puro IA: ~$0.044 USD / min de llamada</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="flex justify-between items-center pt-6 border-t border-slate-900">
+      <a href="01-arquitectura-y-flujo.html" class="text-sm text-slate-400 hover:text-white">← Anterior: Arquitectura y Excel</a>
+      <a href="03-costos-y-calculadora.html" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">Siguiente: Calculadora de Costos →</a>
+    </div>
+
+  </main>
+</body>
+</html>
