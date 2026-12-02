@@ -1,0 +1,16 @@
+[project]
+name = "synerjoy-voice-agent"
+version = "0.1.0"
+description = "Fase 1 PoC: Agente de Voz IA para Cobranza (Synerjoy CCaaS)"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "livekit-agents[silero]>=1.0.0",
+    "livekit-plugins-deepgram>=1.0.0",
+    "livekit-plugins-google>=1.0.0",
+    "livekit-plugins-cartesia>=1.0.0",
+    "livekit-api>=1.0.0",
+    "python-dotenv>=1.0.1",
+    "num2words>=0.5.14",
+    "httpx>=0.27.0",
+]
