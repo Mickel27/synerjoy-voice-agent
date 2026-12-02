@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -7,6 +8,7 @@ from datetime import date
 from typing import Any
 
 from dotenv import load_dotenv
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentSession,
@@ -273,6 +275,64 @@ def prewarm(proc: JobProcess) -> None:
     )
 
 
+async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool:
+    """Espera a que el participante entre y, si es llamada SIP, a que conteste el teléfono.
+
+    Retorna True si el participante está activo y listo para escuchar el saludo,
+    o False si colgó / expiró antes de contestar.
+    """
+    participant = await ctx.wait_for_participant()
+    if participant.kind != rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
+        return True
+
+    status = participant.attributes.get("sip.callStatus")
+    logger.info("Participante SIP conectado (%s) con estado inicial: %s", participant.identity, status)
+    if status == "active":
+        await asyncio.sleep(0.4)
+        return True
+
+    answered_event = asyncio.Event()
+    disconnected_event = asyncio.Event()
+
+    def on_attrs_changed(changed: dict[str, str], p: rtc.Participant) -> None:
+        if p.identity != participant.identity:
+            return
+        new_status = changed.get("sip.callStatus") or p.attributes.get("sip.callStatus")
+        logger.info("Estado SIP actualizado (%s): %s", p.identity, new_status)
+        if new_status == "active":
+            answered_event.set()
+        elif new_status in ("hangup", "failed"):
+            disconnected_event.set()
+
+    def on_disconnected(p: rtc.RemoteParticipant) -> None:
+        if p.identity == participant.identity:
+            disconnected_event.set()
+
+    ctx.room.on("participant_attributes_changed", on_attrs_changed)
+    ctx.room.on("participant_disconnected", on_disconnected)
+    try:
+        done, pending = await asyncio.wait(
+            [
+                asyncio.create_task(answered_event.wait()),
+                asyncio.create_task(disconnected_event.wait()),
+            ],
+            timeout=timeout_s,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+
+        if answered_event.is_set():
+            # Breve pausa para asegurar que el canal de audio telefónico esté abierto
+            await asyncio.sleep(0.4)
+            return True
+        logger.warning("La llamada SIP no fue contestada (timeout o colgada).")
+        return False
+    finally:
+        ctx.room.off("participant_attributes_changed", on_attrs_changed)
+        ctx.room.off("participant_disconnected", on_disconnected)
+
+
 async def entrypoint(ctx: JobContext) -> None:
     logger.info("Iniciando sesión de cobranza en sala: %s", ctx.room.name)
     await ctx.connect()
@@ -325,6 +385,11 @@ async def entrypoint(ctx: JobContext) -> None:
         room=ctx.room,
         agent=AgenteCobranzaSynerjoy(deudor),
     )
+
+    answered = await wait_for_call_answer(ctx)
+    if not answered:
+        logger.info("Finalizando sesión porque la llamada no fue contestada.")
+        return
 
     await session.generate_reply(
         instructions=(

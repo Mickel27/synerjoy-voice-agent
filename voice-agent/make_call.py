@@ -22,11 +22,17 @@ load_dotenv()
 
 
 async def launch_outbound_call(phone_number: str) -> None:
+    if not phone_number.startswith("+") or not phone_number[1:].isdigit():
+        raise ValueError(
+            f"Número inválido '{phone_number}'. Usa formato internacional E.164, "
+            "por ejemplo: +573001234567"
+        )
+
     trunk_id = os.getenv("SIP_OUTBOUND_TRUNK_ID")
-    if not trunk_id:
+    if not trunk_id or "xxxx" in trunk_id:
         raise RuntimeError(
-            "Falta SIP_OUTBOUND_TRUNK_ID en tu archivo .env. "
-            "Configura primero tu troncal SIP en LiveKit Cloud."
+            "Falta SIP_OUTBOUND_TRUNK_ID válido en tu archivo .env. "
+            "Ejecuta primero `uv run python setup_sip_trunk.py` para registrar tu troncal SIP en LiveKit Cloud."
         )
 
     deudor = DeudorCase.demo_default()
@@ -59,7 +65,7 @@ async def launch_outbound_call(phone_number: str) -> None:
         )
 
         # 2. Marcar al celular real por SIP Trunk
-        print(f"Marcando a {phone_number} en sala {room_name}...")
+        print(f"Marcando a {phone_number} en sala {room_name} (esperando a que contesten)...")
         sip_participant = await lkapi.sip.create_sip_participant(
             api.CreateSIPParticipantRequest(
                 sip_trunk_id=trunk_id,
@@ -68,9 +74,11 @@ async def launch_outbound_call(phone_number: str) -> None:
                 participant_identity=f"deudor-{deudor.id_obligacion}",
                 participant_name=deudor.nombre_deudor,
                 play_dialtone=False,
+                krisp_enabled=True,
+                wait_until_answered=True,
             )
         )
-        print("Llamada iniciada correctamente:", sip_participant.sip_call_id)
+        print("Llamada contestada correctamente. SIP Call ID:", sip_participant.sip_call_id)
     finally:
         await lkapi.aclose()
 
