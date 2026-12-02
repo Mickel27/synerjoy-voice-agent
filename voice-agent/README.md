@@ -36,11 +36,16 @@ uv run python agent.py console
 ---
 
 ## Paso 3: Recibir tu primera llamada real al celular (SIP)
-1. Encede el worker conectado a LiveKit Cloud en una terminal:
+1. Registra tu troncal SIP saliente (por ejemplo, Twilio Elastic SIP Trunk) en LiveKit Cloud:
+   ```powershell
+   uv run python setup_sip_trunk.py --address TU_DOMINIO.pstn.twilio.com --number +1XXXXXXXXXX --username USUARIO --password CLAVE
+   ```
+   Copia el `SIP_OUTBOUND_TRUNK_ID=ST_...` generado en tu `.env`.
+2. Enciende el worker conectado a LiveKit Cloud en una terminal:
    ```powershell
    uv run python agent.py dev
    ```
-2. En otra terminal, dispara la llamada a tu celular:
+3. En otra terminal, dispara la llamada a tu celular:
    ```powershell
    uv run python make_call.py +573XXXXXXXXX
    ```

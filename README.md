@@ -11,8 +11,8 @@ Prueba de concepto (PoC) y arquitectura técnica para un agente conversacional d
 
 - [x] **Fase 0 — Arquitectura y Planificación (`docs/plan-arquitectura`)**: Diseño de arquitectura, selección de stack de baja latencia, análisis de costos y cumplimiento normativo.
 - [x] **Fase 1 — Agente de Voz PoC (`feat/voice-agent-poc`)**: Agente funcional en consola (`uv run python agent.py console`) con verificación de identidad, ofertas de descuento determinísticas y registro de acuerdos.
-- [ ] **Fase 2 — Llamada saliente independiente (`feat/outbound-sip-call`)**: Realizar llamadas telefónicas reales a celular usando un troncal SIP de pruebas independiente al troncal SIP de Synerjoy.
-- [ ] **Fase 3 — Integración con Troncal SIP de Synerjoy**: Conectar el agente directamente al troncal SIP corporativo de Synerjoy.
+- [x] **Fase 2 — Llamada saliente independiente (`feat/outbound-sip-call`)**: Llamadas telefónicas reales a celular en Colombia mediante LiveKit SIP + Twilio Elastic SIP Trunk (independiente al troncal SIP de Synerjoy), con espera automática al contestar y cancelación de ruido Krisp.
+- [ ] **Fase 3 — Integración con Troncal SIP de Synerjoy**: Conectar el agente directamente al troncal SIP corporativo de Synerjoy (solo cambiando `SIP_OUTBOUND_TRUNK_ID`).
 
 ## Inicio rápido
 
