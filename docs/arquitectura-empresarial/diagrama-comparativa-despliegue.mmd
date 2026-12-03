@@ -1,0 +1,86 @@
+%%{init: {'theme': 'base', 'flowchart': {'curve': 'basis', 'nodeSpacing': 28, 'rankSpacing': 46, 'padding': 16}, 'themeVariables': {'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px', 'primaryColor': '#ffffff', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'lineColor': '#475569', 'edgeLabelBackground': '#ffffff', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    %% ==================== ESCENARIO A (ARRIBA) ====================
+    subgraph SC_A["ESCENARIO A: HIBRIDO GESTIONADO (RECOMENDADO FASE 1-2)"]
+        direction LR
+        subgraph A_AWS["Cuenta AWS Synerjoy (us-east-1)"]
+            direction LR
+            A_APP["<b>ECS Contenedores</b><br/>Next.js + NestJS + BullMQ<br/>+ Python Voice Workers"]
+            A_DATA["<b>Datos y Secretos AWS</b><br/>RDS PostgreSQL (RLS)<br/>ElastiCache Redis | S3<br/>Secrets Manager"]
+            A_APP <--> A_DATA
+        end
+
+        subgraph A_LK["LiveKit Cloud (Gestionado | Plan Startups ~$23k Año 1)"]
+            direction LR
+            A_SFU["<b>LiveKit SFU Global</b><br/>Autoescalado + TURN<br/>Telemetria Incluida"]
+            A_SIP["<b>LiveKit SIP Bridge</b><br/>Krisp NC/BVC Incluido"]
+            A_EG["<b>LiveKit Audio Egress</b><br/>OGG/Opus directo a S3"]
+            A_SFU <--> A_SIP
+            A_SFU --> A_EG
+        end
+
+        subgraph A_TEL["Telefonia y APIs IA"]
+            direction LR
+            A_TRK["<b>Troncal SIP Synerjoy</b><br/>(BYOC) + Twilio Failover"]
+            A_AI["<b>APIs IA Externas</b><br/>Deepgram + Gemini + Cartesia"]
+        end
+
+        A_APP <-->|"SDK + WebRTC"| A_SFU
+        A_EG -->|"S3 PutObject"| A_DATA
+        A_SIP <-->|"SIP TLS / SRTP"| A_TRK
+        A_APP <-->|"WSS / HTTPS"| A_AI
+    end
+
+    %% ==================== ESCENARIO B (ABAJO) ====================
+    subgraph SC_B["ESCENARIO B: SELF-HOSTED OPEN SOURCE (AWS EC2 / ON-PREMISE)"]
+        direction LR
+        subgraph B_CORE["Aplicacion, Datos y Monitoreo Propios"]
+            direction LR
+            B_APP["<b>Docker / K3s Propio</b><br/>Next.js + NestJS + BullMQ<br/>+ Python Voice Workers"]
+            B_DATA["<b>Datos y Observabilidad</b><br/>PostgreSQL (RLS) | MinIO (S3)<br/>Vault / Infisical Secretos<br/>Prometheus + Grafana + Loki"]
+            B_APP <--> B_DATA
+        end
+
+        subgraph B_LK["LiveKit Open Source (IP Publica + Puertos UDP 50000-60000)"]
+            direction LR
+            B_SFU["<b>livekit-server (Go)</b><br/>+ TURN/TLS Propio<br/>+ Redis/Valkey HA"]
+            B_SIP["<b>livekit-sip</b><br/>Sin Krisp gratis<br/>(RNNoise o licencia)"]
+            B_EG["<b>livekit-egress</b><br/>Nodos CPU Dedicados"]
+            B_SFU <--> B_SIP
+            B_SFU --> B_EG
+        end
+
+        subgraph B_EXT["Telefonia Local y APIs IA"]
+            direction LR
+            B_TRK["<b>SBC / Troncal Synerjoy</b><br/>Red Local / VPN"]
+            B_AI["<b>APIs IA Externas</b><br/>Deepgram + Gemini + Cartesia<br/>(Enlace Dedicado Simetrico)"]
+        end
+
+        B_APP <-->|"LAN / VPC"| B_SFU
+        B_EG -->|"API S3"| B_DATA
+        B_SIP <-->|"SIP Local / TLS"| B_TRK
+        B_APP <-->|"Internet Dedicado"| B_AI
+    end
+
+    %% ==================== ESTILOS ====================
+    classDef managed fill:#dbeafe,stroke:#1d4ed8,color:#0f172a,stroke-width:2px
+    classDef aws fill:#d1fae5,stroke:#047857,color:#0f172a,stroke-width:2px
+    classDef self fill:#fef3c7,stroke:#b45309,color:#0f172a,stroke-width:2px
+    classDef selfcore fill:#e2e8f0,stroke:#334155,color:#0f172a,stroke-width:2px
+    classDef ext fill:#fae8ff,stroke:#86198f,color:#0f172a,stroke-width:2px
+
+    class A_SFU,A_SIP,A_EG managed
+    class A_APP,A_DATA aws
+    class B_SFU,B_SIP,B_EG self
+    class B_APP,B_DATA selfcore
+    class A_TRK,A_AI,B_TRK,B_AI ext
+
+    style SC_A fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e,stroke-width:2.5px
+    style A_AWS fill:#ecfdf5,stroke:#10b981,color:#065f46,stroke-width:1.5px
+    style A_LK fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a,stroke-width:1.5px
+    style A_TEL fill:#fdf4ff,stroke:#a855f7,color:#581c87,stroke-width:1.5px
+
+    style SC_B fill:#fffbeb,stroke:#d97706,color:#78350f,stroke-width:2.5px
+    style B_CORE fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:1.5px
+    style B_LK fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:1.5px
+    style B_EXT fill:#fdf4ff,stroke:#a855f7,color:#581c87,stroke-width:1.5px

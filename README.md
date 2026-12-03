@@ -4,7 +4,8 @@ Prueba de concepto (PoC) y arquitectura técnica para un agente conversacional d
 
 ## Estructura del repositorio
 
-- `docs/plan/`: Documentación técnica interactiva (arquitectura y flujo, comparativa de modelos IA, calculadora de costos, plan de desarrollo y normativa/riesgos).
+- `docs/arquitectura-empresarial/`: Documentación técnica integral de arquitectura empresarial, comparativa LiveKit Cloud vs. Self-Hosted, dimensionamiento/costos por concurrencia y diagramas Mermaid + PNG.
+- `docs/plan/`: Documentación técnica interactiva inicial (arquitectura y flujo, comparativa de modelos IA, calculadora de costos, plan de desarrollo y normativa/riesgos).
 - `voice-agent/`: Implementación del agente de voz en Python (`uv`) con LiveKit Agents, guardrails determinísticos en Python y script de marcación saliente SIP.
 
 ## Estado actual y hoja de ruta
