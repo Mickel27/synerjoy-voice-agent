@@ -1,111 +1,99 @@
-%%{init: {'theme': 'base', 'flowchart': {'curve': 'basis', 'nodeSpacing': 32, 'rankSpacing': 52, 'padding': 16}, 'themeVariables': {'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px', 'primaryColor': '#ffffff', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'lineColor': '#475569', 'secondaryColor': '#f1f5f9', 'tertiaryColor': '#f8fafc', 'edgeLabelBackground': '#ffffff', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
-flowchart LR
-    %% ==================== COLUMNA 1: ACCESO Y UI ====================
-    subgraph L1["1. ACCESO Y PANEL WEB"]
-        direction TB
-        USERS["<b>Usuarios Multi-Tenant</b><br/>SuperAdmin Synerjoy<br/>Supervisores | Microclientes"]
-        WAF["<b>AWS WAF + ALB</b><br/>HTTPS / TLS 1.3"]
-        WEB["<b>web/ — Next.js (TS)</b><br/>Panel Admin y Campañas<br/>Reproductor de Audio<br/>JWT HttpOnly + MFA + RBAC"]
-        USERS --> WAF --> WEB
+%%{init: {'theme': 'base', 'flowchart': {'curve': 'basis', 'nodeSpacing': 36, 'rankSpacing': 52, 'padding': 16, 'wrappingWidth': 320}, 'themeVariables': {'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px', 'primaryColor': '#ffffff', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'lineColor': '#475569', 'secondaryColor': '#f1f5f9', 'tertiaryColor': '#f8fafc', 'edgeLabelBackground': '#ffffff', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    %% ==================== CAPA 1: ACCESO Y PANEL WEB ====================
+    subgraph L1["1. ACCESO Y PANEL WEB MULTI-TENANT (SaaS)"]
+        direction LR
+        USERS["<b>Usuarios y Tenants SaaS</b><br/>SuperAdmin Synerjoy | Supervisores | Microclientes"]
+        C1["<b>[1] Web Admin: Next.js (TypeScript)</b><br/>Disenador Visual de Flujos IA | Consumo de Tokens<br/>CDR y Dashboard/Reportes | Gestor Markdown (RAG)<br/>Reproductor Grabaciones | JWT HttpOnly + MFA + RBAC"]
+        USERS -->|"HTTPS"| C1
     end
 
-    %% ==================== COLUMNA 2: CONTROL Y DATOS ====================
-    subgraph COL2["2. PLANO DE CONTROL Y DATOS (AWS us-east-1 / Docker)"]
+    subgraph L5["5. SEGURIDAD, DATOS Y AUDITORIA"]
         direction TB
-        subgraph L2["backend/ — NestJS (TypeScript) + BullMQ"]
-            direction TB
-            API["<b>NestJS API REST / OpenAPI</b><br/>Drizzle ORM | Multi-Tenant<br/>Unico dueño de PostgreSQL<br/>Fase 2: SSO Entra ID"]
-            INGEST["<b>Cargue de Listas CSV/XLSX</b><br/>Streaming S3 | E.164 (+57)<br/>DNC y Deduplicacion"]
-            BLASTER["<b>Marcador Blaster (BullMQ)</b><br/>Rate Limit CPS | Concurrencia<br/>Motor Ley 2300 | Reintentos<br/>Monitor: Bull Board"]
-            WH["<b>Webhooks Firmados</b><br/>JWT / HMAC<br/>LiveKit, SIP y Python"]
-            API --> INGEST
-            API --> BLASTER
-        end
+        GOV["<b>Tratamiento de Datos, Seguridad y Auditoria</b><br/>Proteccion PII (Ley 1581) | Grabaciones y Transcripciones Seguras<br/>Trazabilidad Inmutable de Negociaciones y Acuerdos<br/>OpenTelemetry | Logs sin PII | Bull Board<br/><i>Fase Posterior: AWS Secrets Manager + SSO Entra ID</i>"]
+    end
 
-        subgraph L3["Datos, Cache y Almacenamiento"]
+    %% ==================== CAPA 2: CONTROL, MARCADOR, RAG Y DATOS ====================
+    subgraph L2["2. PLANO DE CONTROL, MARCADOR INDEPENDIENTE Y DATOS (Docker Compose Local — 8 Contenedores | AWS Fase Posterior)"]
+        direction TB
+        subgraph L2A["Orquestacion, Marcacion e Ingesta RAG (Clean Architecture / Hexagonal / SOLID Pragmatico)"]
             direction LR
-            PG[("<b>PostgreSQL 16</b><br/>AWS RDS | RLS<br/>JSONB | AES-256<br/>Audit Log Inmutable")]
-            REDIS[("<b>Redis / Valkey</b><br/>ElastiCache<br/>Colas BullMQ<br/>Semaforos SIP")]
-            S3[("<b>AWS S3 / MinIO</b><br/>Grabaciones OGG<br/>CSVs | SSE-KMS<br/>URLs Prefirmadas<br/>Lifecycle Glacier")]
+            C2["<b>[2] Backend API y Orquestador: NestJS</b><br/>Drizzle ORM | Unico dueno de PostgreSQL<br/>Multi-Tenant SaaS (RLS) | Webhooks Firmados<br/>Consulta RAG interna | Flujos, CDR y Tokens"]
+            C3["<b>[3] Motor de Marcacion Outbound: BullMQ Worker</b><br/><b>SIEMPRE INDEPENDIENTE (no se consolida)</b><br/>Solo origina y conecta llamadas (no administra conversacion)<br/>4 llamadas iniciales (2+2 o Dinamico) | Ley 2300 | Reintentos"]
+            C8["<b>[8] RAG Ingestion Worker</b><br/>Ingesta Documentos Markdown (.md):<br/>Guiones, Objeciones, Negociacion, Politicas y Procedimientos<br/>Chunking Semantico + Embeddings"]
         end
 
-        API <-->|"Drizzle + RLS"| PG
-        INGEST -->|"Stream"| S3
-        INGEST -->|"Jobs"| REDIS
-        BLASTER <-->|"Colas"| REDIS
-        WH -->|"Acuerdos"| PG
-    end
-
-    %% ==================== COLUMNA 3: LIVEKIT Y TELEFONIA ====================
-    subgraph L4["3. TIEMPO REAL (LIVEKIT) Y TELEFONIA SIP"]
-        direction TB
-        LK["<b>LiveKit SFU + SIP Bridge</b><br/>Cloud (Startups) o Self-Hosted<br/>Krisp NC/BVC (Cloud) / RNNoise<br/>Audio-Only Egress -> S3"]
-        SIP_SYN["<b>Troncal SIP Synerjoy (BYOC)</b><br/>SBC Propio | SIP TLS + SRTP<br/>VPN / IP Whitelist<br/>Solo prefijo +57"]
-        SIP_TW["<b>Twilio Elastic SIP Trunk</b><br/>Piloto, Failover y<br/>Microclientes (DIDs)"]
-        PSTN(("<b>Red PSTN</b><br/>Celulares<br/>Colombia +57"))
-        LK <-->|"SIP TLS/SRTP"| SIP_SYN
-        LK <-->|"SIP TLS/SRTP"| SIP_TW
-        SIP_SYN <--> PSTN
-        SIP_TW <--> PSTN
-    end
-
-    %% ==================== COLUMNA 4: VOZ IA Y TRANSVERSAL ====================
-    subgraph COL4["4. PLANO DE VOZ IA Y GOBIERNO"]
-        direction TB
-        subgraph L5["voice-agent/ — Python (uv) / Docker ECS"]
-            direction TB
-            PY["<b>Python Voice Workers</b><br/>livekit-agents + Silero VAD<br/>Guardrails Deterministicos + AMD<br/>Sin acceso directo a BD"]
-            STT["<b>STT: Deepgram Nova-3</b><br/>Streaming es | 25ms<br/>Fallback: Azure / Google"]
-            LLM["<b>LLM: Gemini 2.5 Flash</b><br/>thinking=0 | No-Training<br/>Min. PII | Tools<br/>Fallback: GPT-4o-mini"]
-            TTS["<b>TTS: Cartesia Sonic-3</b><br/>Streaming es ~40-90ms<br/>Fallback: ElevenLabs / Azure"]
-            PY <-->|"WSS"| STT
-            PY <-->|"HTTPS"| LLM
-            PY <-->|"WSS"| TTS
+        subgraph L2B["Persistencia, Cache y Almacenamiento Seguro"]
+            direction LR
+            C6[("<b>[6] PostgreSQL 16 + pgvector</b><br/>RLS Multi-Tenant | CDR | Tokens<br/>Negociaciones, Acuerdos y Audit Log Inmutable<br/>Vectores RAG (Indice HNSW)")]
+            C7[("<b>[7] Redis / Valkey</b><br/>Colas BullMQ (Dialer y RAG)<br/>Semaforos 4 Slots (Inbound + Outbound)<br/>Cache de Contexto RAG")]
+            ST[("<b>Object Storage (S3 / MinIO)</b><br/>Grabaciones OGG + Transcripciones<br/>Cifrado AES-256 | URLs Prefirmadas<br/><i>Local/MinIO -> AWS S3 Lifecycle (Fase 2)</i>")]
         end
 
-        subgraph L6["Seguridad y Observabilidad"]
-            direction TB
-            SEC["<b>Gestion de Secretos</b><br/>AWS Secrets Manager<br/>(Vault / Infisical On-Prem)"]
-            OBS["<b>Observabilidad (OTel)</b><br/>Logs JSON sin PII (pino/structlog)<br/>Sentry | Grafana/Loki/Prometheus<br/>CloudWatch | Langfuse (IA)"]
-        end
+        C2 -->|"Encola Campanas"| C3
+        C2 -->|"Encola Markdown"| C8
+        C2 <-->|"Drizzle + RLS"| C6
+        C2 <-->|"Cache / Control"| C7
+        C3 <-->|"Colas + Slots"| C7
+        C8 <-->|"Jobs RAG"| C7
+        C8 -->|"Indexa Vectores"| C6
     end
 
-    %% ==================== CONEXIONES PRINCIPALES ====================
-    WEB -->|"HTTPS REST"| API
-    WEB -.->|"Upload / Play S3"| S3
+    %% ==================== CAPA 3: LIVEKIT CLOUD Y TELEFONIA ====================
+    subgraph L3["3. TIEMPO REAL (LIVEKIT CLOUD) Y TELEFONIA DUAL (INBOUND + OUTBOUND)"]
+        direction LR
+        IN_PBX["<b>Inbound: PBX / IVR / Otras Plataformas</b><br/>Transferencias Entrantes SIP hacia VoiceBots<br/><i>Fase Posterior: Asterisk PBX / SBC Synerjoy</i>"]
+        LK["<b>LiveKit Cloud (SFU + SIP Bridge + Egress)</b><br/>Fase Actual (<i>Self-Hosted en Fase Posterior</i>)<br/>Krisp NC/BVC Incluido | Audio-Only Egress -> Storage<br/>Capacidad Compartida: 4 Llamadas (Inbound + Outbound)"]
+        OUT_PSTN(("<b>Outbound: Red PSTN (+57)</b><br/>Llamadas originadas por [3]<br/>Bloqueo exclusivo +57 | AMD"))
+        IN_PBX -->|"SIP Inbound / Transfer"| LK
+        LK <-->|"SIP Outbound TLS/SRTP"| OUT_PSTN
+    end
 
-    BLASTER -->|"livekit-server-sdk<br/>Dispatch + SIP"| LK
-    LK -->|"Webhooks"| WH
-    LK -->|"Egress OGG"| S3
+    %% ==================== CAPA 4: DOS AGENTES VOZ IA Y PIPELINE ====================
+    subgraph L4["4. DOS AGENTES DE VOZ IA (Python uv + livekit-agents — Sin acceso directo a BD)"]
+        direction LR
+        C4["<b>[4] VoiceBot Agente 1: Intenciones</b><br/>Agente Deterministico Actual<br/>Silero VAD + Guardrails + AMD<br/>Flujos Estructurados de Cobranza"]
+        C5["<b>[5] VoiceBot Agente 2: IA Generativa + RAG</b><br/>Objeciones, Negociacion y Politicas<br/>Respaldado por Docs Markdown / pgvector<br/>Silero VAD + Guardrails de Negocio"]
+        AI["<b>Pipeline IA Modular (con FallbackAdapter)</b><br/>STT: Deepgram Nova-3 | LLM: Gemini 2.5 Flash<br/>TTS: Cartesia Sonic-3 | Embeddings RAG<br/>Minimizacion PII + Clausula No-Training"]
+        C4 <-->|"WSS / HTTPS"| AI
+        C5 <-->|"WSS / HTTPS"| AI
+    end
 
-    LK <-->|"WebRTC Audio + Metadata"| PY
-    PY -->|"HTTP POST Interno Firmado"| WH
+    %% ==================== CONEXIONES ENTRE CAPAS ====================
+    C1 -->|"HTTPS REST"| C2
+    C1 -.->|"Play / Upload"| ST
+    C2 -.->|"OTel / Auditoria"| GOV
 
-    SEC -.->|"Secretos (sin .env)"| API
-    SEC -.->|"API Keys"| PY
-    API -.->|"OTel / Logs"| OBS
-    PY -.->|"OTel / Logs"| OBS
+    C3 -->|"livekit-server-sdk (Origina + Conecta)"| LK
+    LK -->|"Webhooks CDR / SIP"| C2
+    LK -->|"Audio Egress OGG"| ST
+
+    LK <-->|"WebRTC Audio"| C4
+    LK <-->|"WebRTC Audio"| C5
+    C4 -->|"HTTP Interno Firmado (CDR, Acuerdos, Tokens)"| C2
+    C5 <-->|"HTTP Interno Firmado (RAG + Acuerdos + Tokens)"| C2
 
     %% ==================== ESTILOS ====================
     classDef ui fill:#dbeafe,stroke:#1d4ed8,color:#0f172a,stroke-width:2px
     classDef ctrl fill:#e0e7ff,stroke:#4338ca,color:#0f172a,stroke-width:2px
+    classDef dialer fill:#ffedd5,stroke:#c2410c,color:#0f172a,stroke-width:2.5px
     classDef data fill:#d1fae5,stroke:#047857,color:#0f172a,stroke-width:2px
     classDef telco fill:#fef3c7,stroke:#b45309,color:#0f172a,stroke-width:2px
     classDef ai fill:#fae8ff,stroke:#86198f,color:#0f172a,stroke-width:2px
     classDef sec fill:#fee2e2,stroke:#b91c1c,color:#0f172a,stroke-width:2px
 
-    class USERS,WAF,WEB ui
-    class API,INGEST,BLASTER,WH ctrl
-    class PG,REDIS,S3 data
-    class LK,SIP_SYN,SIP_TW,PSTN telco
-    class PY,STT,LLM,TTS ai
-    class SEC,OBS sec
+    class USERS,C1 ui
+    class C2,C8 ctrl
+    class C3 dialer
+    class C6,C7,ST data
+    class LK,OUT_PSTN,IN_PBX telco
+    class C4,C5,AI ai
+    class GOV sec
 
     style L1 fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a,stroke-width:2px
-    style COL2 fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:2px
-    style L2 fill:#eef2ff,stroke:#6366f1,color:#312e81,stroke-width:1.5px
-    style L3 fill:#ecfdf5,stroke:#10b981,color:#065f46,stroke-width:1.5px
-    style L4 fill:#fffbeb,stroke:#f59e0b,color:#78350f,stroke-width:2px
-    style COL4 fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:2px
-    style L5 fill:#fdf4ff,stroke:#c026d3,color:#701a75,stroke-width:1.5px
-    style L6 fill:#fef2f2,stroke:#ef4444,color:#7f1d1d,stroke-width:1.5px
+    style L2 fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:2px
+    style L2A fill:#eef2ff,stroke:#6366f1,color:#312e81,stroke-width:1.5px
+    style L2B fill:#ecfdf5,stroke:#10b981,color:#065f46,stroke-width:1.5px
+    style L3 fill:#fffbeb,stroke:#f59e0b,color:#78350f,stroke-width:2px
+    style L4 fill:#fdf4ff,stroke:#c026d3,color:#701a75,stroke-width:2px
+    style L5 fill:#fef2f2,stroke:#ef4444,color:#7f1d1d,stroke-width:2px

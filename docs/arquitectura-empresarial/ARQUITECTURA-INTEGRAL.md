@@ -4,31 +4,39 @@
 **Dirigido a:** Ing. Jaime Uriel Chicaiza Araujo — Director de Tecnología, Synerjoy BPO  
 **Copia:** Alejandro Blanco Toro — CEO y Gerente General, Synerjoy BPO  
 **Fecha:** Diciembre 2026  
-**Versión:** 1.0 (Propuesta para revisión técnica)
+**Versión:** 2.0 *(Ajustada con los lineamientos y requerimientos de Dirección de Tecnología)*
 
 ---
 
 ## 1. Resumen Ejecutivo
 
-Este documento presenta la **arquitectura integral a nivel empresarial** para evolucionar el PoC funcional del agente de voz IA ([voice-agent/](../../voice-agent/README.md)) hacia una plataforma escalable, segura y **multi-tenant**, capaz de:
+Este documento define la **arquitectura integral a nivel empresarial** para evolucionar el PoC del agente de voz IA ([voice-agent/](../../voice-agent/README.md)) hacia una plataforma modular, segura, **multi-tenant** (preparada para planes SaaS) y escalable para **Synerjoy BPO**, incorporando las precisiones funcionales y operativas acordadas con Dirección de Tecnología:
 
-1. Operar campañas masivas salientes (*blaster*) sobre las carteras de **Synerjoy BPO** cumpliendo la **Ley 2300 de 2023** y **Habeas Data (Ley 1581)**.
-2. Replicarse de forma ágil y aislada para **decenas o cientos de microclientes** del sector real con guiones, carteras, numeración y reportes independientes.
-3. Desplegarse de manera portable mediante **Docker**, comparando dos modelos de operación de LiveKit: **Escenario A (Híbrido Gestionado: LiveKit Cloud / Plan Startups + AWS)** frente a **Escenario B (Autohospedado: LiveKit Open Source en AWS o Infraestructura Propia On-Premise)**.
-
-> **Recomendación ejecutiva:** Adoptar una arquitectura desacoplada **Node.js/TypeScript (Plano de Control y Marcador Blaster) + Python (Plano de Voz e IA)** sobre **AWS (`us-east-1`)**, iniciando la fase de piloto y escalamiento temprano con **LiveKit Cloud bajo el Programa de Startups** (hasta **~$23,000 USD** en beneficios entre 1 año del plan Scale, $10,000 USD en créditos Cloud y $7,000 USD en inferencia) conectado al **Troncal SIP propio de Synerjoy (BYOC)**. Una vez superado el volumen de punto de equilibrio (>150,000–200,000 min/mes) o ante una exigencia contractual de infraestructura 100% local, la plataforma puede migrar a **LiveKit Open Source + MinIO** sin reescribir la lógica de negocio.
+1. **Despliegue pragmático por fases:**
+   * **Fase Actual (Arranque y Desarrollo Local):** Operación sobre **LiveKit Cloud** con servicios corriendo localmente en PC mediante **Docker Compose**, estructurados inicialmente en **8 contenedores independientes** para facilitar depuración y pruebas integrales.
+   * **Fase Posterior (Escalamiento y Producción):** Migración a **AWS (`us-east-1`)**, integración con **Asterisk PBX / SBC propio de Synerjoy** y evaluación de **LiveKit Open Source (Self-Hosted)** en nube o infraestructura propia. En futuras consolidaciones de contenedores, el **Motor de Marcación Outbound permanecerá siempre independiente**.
+2. **Arquitectura de Dos Agentes de Voz + RAG:**
+   * **VoiceBot Agente 1 (Intenciones):** Conserva el agente determinístico actual de cobranza con guardrails estrictos.
+   * **VoiceBot Agente 2 (IA Generativa + RAG):** Incorpora un agente conversacional enriquecido mediante **RAG** sobre **PostgreSQL + `pgvector`** alimentado por un **`RAG Ingestion Worker`** que procesa documentación en **Markdown** (guiones, objeciones, negociación, políticas y procedimientos).
+3. **Operación Dual Inbound y Outbound con Concurrencia Compartida:**
+   * Soporta llamadas **Outbound** (originadas por nuestro marcador) y llamadas **Inbound** (transferidas desde otras plataformas, PBX o IVR). El marcador **únicamente origina y conecta llamadas con el VoiceBot; no administra conversaciones**.
+   * Arranca con **4 llamadas simultáneas**, configurables como **2 por agente** o mediante **balanceo dinámico** compartiendo capacidad entre **Inbound y Outbound**, con diseño listo para escalar concurrencia añadiendo cómputo, workers y cuotas de proveedores **sin modificar la lógica principal de negocio**.
+4. **Gobierno, GUI Avanzada y Diseño Limpio:**
+   * Panel web en **Next.js** contemplando **diseñador visual de flujos para agentes IA**, **consumo de tokens**, **CDR** y **dashboard de reportes**, además de gestión de conocimiento Markdown y auditoría.
+   * Aplicación pragmática de **Clean Architecture**, **arquitectura hexagonal (puertos y adaptadores)** y principios **SOLID**, sin introducir complejidad innecesaria.
+   * Cumplimiento de **Ley 2300 de 2023**, protección de datos personales (**Ley 1581 / Habeas Data**), conservación segura de grabaciones/transcripciones y trazabilidad inmutable de negociaciones y acuerdos de pago.
 
 ---
 
 ## 2. Diagramas de Arquitectura
 
-### 2.1 Diagrama de Arquitectura Integral (Componentes, APIs, Librerías y Protocolos)
+### 2.1 Diagrama de Arquitectura Integral (8 Contenedores, Dos Agentes + RAG, Inbound/Outbound y Gobierno)
 
 ![Diagrama de Arquitectura Integral](./diagrama-arquitectura-integral.png)
 
 > Código fuente editable en Mermaid: [diagrama-arquitectura-integral.mmd](./diagrama-arquitectura-integral.mmd)
 
-### 2.2 Comparativa Visual de Despliegue: LiveKit Cloud (Híbrido) vs. LiveKit Self-Hosted (Open Source)
+### 2.2 Hoja de Ruta y Comparativa de Despliegue: Fase Actual (Local + LiveKit Cloud) vs. Fase Posterior (AWS / Self-Hosted / Asterisk PBX)
 
 ![Comparativa de Despliegue LiveKit Cloud vs Self-Hosted](./diagrama-comparativa-despliegue.png)
 
@@ -36,268 +44,276 @@ Este documento presenta la **arquitectura integral a nivel empresarial** para ev
 
 ---
 
-## 3. Desglose Detallado de los 13 Componentes de la Arquitectura
+## 3. Topología de Contenedores, Principios de Diseño y Componentes
 
-### 3.1 LiveKit y su Integración con Telefonía (Twilio / SIP Trunk)
-* **Rol:** Servidor de medios en tiempo real (WebRTC SFU) y pasarela telefónica SIP (`livekit-sip`) que conecta la red telefónica pública (PSTN) con las salas donde operan los agentes IA.
-* **Integración actual (PoC):** LiveKit Cloud + Twilio Elastic SIP Trunk (`setup_sip_trunk.py` / `make_call.py`) con cancelación de ruido **Krisp** habilitada a nivel de troncal (`krisp_enabled=True`) y espera de contestación (`wait_until_answered=True`).
-* **Integración producción:** Soporta múltiples troncales simultáneos (`SIP_OUTBOUND_TRUNK_ID` por tenant/cartera):
-  * **Troncal SIP propio de Synerjoy** para carteras corporativas (reduciendo el costo de telefonía de ~$0.034/min en Twilio a ~$0.012/min local).
-  * **Twilio Elastic SIP Trunk** como respaldo (*failover*) o para microclientes externos que requieran numeración rápida independiente.
+### 3.0 Topología Inicial: 8 Contenedores Docker (Desarrollo Local con Docker Compose)
 
-### 3.2 Backend del Marcador *Blaster* — Decisión: Híbrido Node.js/TypeScript + Python
-* **Decisión arquitectónica:** Separar el **plano de control y marcación masiva** en **Node.js / TypeScript (`NestJS + BullMQ`)** y mantener el **plano de voz e IA** en **Python (`uv + livekit-agents`)**.
-* **Justificación técnica frente a solo Python o solo Node.js:**
-  * **`BullMQ` sobre Redis** ofrece control nativo de alta precisión para un marcador *blaster*: *rate limiting* (CPS — llamadas por segundo), control estricto de concurrencia por troncal SIP y por microcliente, colas con retardo para reintentos (*backoff*) y programación por ventanas horarias (**Ley 2300**).
-  * **`livekit-server-sdk` (TypeScript)** es SDK oficial de primera clase para crear salas, despachar agentes (`AgentDispatchClient`) y disparar llamadas SIP (`SipClient`).
-  * **Se conserva intacto `voice-agent/` en Python**, donde el ecosistema de `livekit-agents`, plugins de audio/IA y guardrails determinísticos es más maduro y ya está validado en producción de prueba.
-  * **Aislamiento y escalabilidad independiente:** El *blaster* (I/O ligero) y los *voice workers* (audio + streaming concurrente) escalan con reglas y recursos distintos en contenedores Docker separados.
-* **Funciones críticas integradas en el *Blaster*:**
-  * **Motor de cumplimiento Ley 2300:** Valida automáticamente antes de encolar/marcar la ventana horaria legal en Colombia (L-V 7:00 a. m. – 7:00 p. m., Sáb 8:00 a. m. – 3:00 p. m., bloqueo de domingos/festivos) y el límite de contactos semanales por titular.
-  * **Detección de Buzón de Voz (AMD — *Answering Machine Detection*):** En cobranza en Colombia, entre el 40% y 60% de las llamadas salientes caen a buzón. Se aplica detección temprana (vía señalización SIP/Twilio y/o heurística acústica y transcripción de los primeros 2–3 segundos en el worker) para colgar de inmediato sin consumir tokens de LLM ni síntesis TTS, reprogramando el reintento en `BullMQ`.
+Para facilitar la depuración, el aislamiento de fallos y la trazabilidad por servicio durante la fase actual, la plataforma se ejecuta en **8 contenedores Docker separados** bajo `docker-compose.yml`:
 
-### 3.3 Backend de Administración y APIs (`backend/`)
-* **Stack:** **NestJS (TypeScript)** + **Drizzle ORM** + documentación **OpenAPI / Swagger** autogenerada.
-* **Principio de dueño único de datos:** **Solo el backend NestJS escribe y consulta PostgreSQL.** El worker de Python **no tiene credenciales de base de datos**:
-  1. NestJS le entrega al agente únicamente el contexto mínimo de la llamada vía `metadata` en el despacho de LiveKit (`createDispatch`).
-  2. Al finalizar la llamada (o registrar un acuerdo/tipificación), Python envía un **HTTP POST interno autenticado (HMAC / Service Token)** hacia NestJS dentro de la red privada (VPC), y NestJS persiste el resultado, la transcripción y el evento en `audit_logs`.
-* **Módulos principales:** Gestión Multi-Tenant (carteras y microclientes), Campañas y Listas, Configuración de Guiones/Reglas de Negocio (topes de descuento, cuotas, fechas), Receptor de Webhooks (LiveKit/SIP/Egress), Reportes y Exportación a CRM/Excel.
+| # | Contenedor Docker | Tecnología / Stack | Responsabilidad Principal | Regla de Consolidación Futura |
+| :---: | :--- | :--- | :--- | :--- |
+| **1** | **`web-admin`** | **Next.js** (React + TS) | Panel administrativo multi-tenant, diseñador visual de flujos, consumo de tokens, CDR, dashboard/reportes y gestión Markdown. | Consolidable a despliegue web estático/contenedor ligero en Fase Posterior. |
+| **2** | **`backend-api`** | **NestJS** (TS + Drizzle ORM) | API REST/OpenAPI, orquestador central, dueño único de PostgreSQL, reglas multi-tenant/SaaS, webhooks firmados y consulta RAG filtrada por tenant. | Mantiene rol de plano de control principal. |
+| **3** | **`outbound-dialer`** | **BullMQ Worker** (Node.js/TS) | **Motor de marcación Outbound:** colas, rate-limit CPS, ventanas Ley 2300, reintentos y despacho SIP. **Solo origina y conecta llamadas; no administra conversaciones.** | **DEBE PERMANECER SIEMPRE INDEPENDIENTE** *(no se consolida con API ni con agentes).* |
+| **4** | **`voicebot-intent`** | **Python (`uv` + `livekit-agents`)** | **VoiceBot Agente 1 (Intenciones):** flujo determinístico actual de cobranza, verificación de identidad, ofertas y guardrails. | Escala horizontalmente por réplicas según concurrencia. |
+| **5** | **`voicebot-rag`** | **Python (`uv` + `livekit-agents`)** | **VoiceBot Agente 2 (IA Generativa + RAG):** manejo avanzado de objeciones, negociación y respuestas respaldadas por base de conocimiento Markdown. | Escala horizontalmente por réplicas según concurrencia. |
+| **6** | **`postgres-pgvector`** | **PostgreSQL 16 + `pgvector`** | Persistencia transaccional con **Row-Level Security (RLS)**, CDR, acuerdos, `audit_logs` inmutable y almacenamiento vectorial para RAG. | Migra a Amazon RDS PostgreSQL + `pgvector` en Fase Posterior. |
+| **7** | **`redis`** | **Redis / Valkey** | Broker de colas `BullMQ`, semáforos de concurrencia compartida (Inbound/Outbound), *rate limiting* y caché de contexto RAG. | Migra a Amazon ElastiCache en Fase Posterior. |
+| **8** | **`rag-ingestion-worker`** | **Worker (Node.js o Python + BullMQ)** | Ingesta asíncrona de documentos **Markdown** (guiones, objeciones, negociación, políticas y procedimientos), *chunking* semántico y generación de *embeddings* hacia `pgvector`. | Consolidable opcionalmente con workers de procesamiento batch en Fase Posterior. |
 
-### 3.4 Interfaz Web de Administración (`web/`)
-* **Stack:** **Next.js (React + TypeScript + Tailwind CSS + shadcn/ui)** en un monorepo compartiendo contratos/tipos con `backend/` (`packages/shared/`).
-* **Separación estricta:** Next.js actúa exclusivamente como interfaz de usuario (UI) y capa de presentación — **no aloja workers de BullMQ ni lógica persistente del marcador**, evitando limitaciones de procesos largos y timeouts.
-* **Capacidades clave:**
-  * Panel multi-tenant con vistas separadas para **SuperAdmin Synerjoy**, **Supervisores de Cartera** y **Microclientes**.
-  * Monitor en vivo de campañas (llamadas activas, contactabilidad, acuerdos cerrados, reintentos y pausa de emergencia).
-  * Reproductor seguro de grabaciones (vía URLs prefirmadas de S3) sincronizado con la transcripción y los eventos de auditoría (verificación de cédula, oferta aprobada).
-
-### 3.5 Cargue y Gestión de Listas de Contactos y Campañas
-* **Flujo optimizado para archivos grandes (500 a 100,000+ registros diarios):**
-  1. El usuario sube el CSV/XLSX desde `web/` directamente a **AWS S3** mediante una **URL prefirmada** (evitando saturar el servidor API).
-  2. NestJS dispara un job asíncrono en `BullMQ` que lee el archivo por *streaming*, valida columnas obligatorias, normaliza teléfonos a formato **E.164 (`+57...`)**, deduplica registros, cruza contra listas de exclusión (*Do-Not-Call* / Habeas Data) y bloquea prefijos no autorizados.
-  3. Genera un reporte inmediato de registros válidos vs. rechazados antes de activar la campaña.
-
-### 3.6 Colas, Workers, Procesos en Background y Webhooks
-* **Colas `BullMQ` (sobre Redis/Valkey):**
-  * `campaign-ingest`: Parseo, validación y carga masiva de CSV/XLSX.
-  * `outbound-dialer`: Despacho controlado de llamadas con *rate-limiting* (CPS), límites de concurrencia por troncal/tenant y pausas por horario Ley 2300.
-  * `call-retries`: Reintentos automáticos con *backoff* diferenciado (No contesta, Ocupado, Buzón AMD, Fallo SIP).
-  * `post-call-processing`: Conciliación de grabaciones S3, consolidación de costos por llamada y notificaciones/exportaciones hacia sistemas del cliente.
-* **Workers de Voz (`voice-agent/`):** Pool de contenedores Python (`livekit-agents`) que se registran automáticamente contra LiveKit mediante WebSocket persistente y toman trabajos de llamadas concurrentes según disponibilidad de CPU/memoria.
-* **Webhooks:**
-  * **Entrantes (LiveKit / Twilio → NestJS):** Eventos `room_started`, `participant_joined`, `egress_ended`, `room_finished`, todos validados mediante firma criptográfica (JWT/HMAC).
-  * **Internos (Python → NestJS):** Reporte de tipificación, acuerdos de pago y métricas de latencia por llamada.
-
-### 3.7 Base de Datos, Almacenamiento y Caché
-| Motor | Servicio en AWS (Cloud) | Equivalente On-Premise / Self-Hosted | Uso Principal |
-| :--- | :--- | :--- | :--- |
-| **PostgreSQL 16** | Amazon RDS for PostgreSQL (Multi-AZ en prod) | PostgreSQL en Docker / Servidor dedicado | Entidades transaccionales (`tenants`, `campaigns`, `contacts`, `calls`, `agreements`, `audit_logs`), configuraciones `JSONB` y aislamiento multi-tenant vía **Row-Level Security (RLS)** gestionado con **Drizzle ORM**. |
-| **Redis / Valkey** | Amazon ElastiCache (Valkey/Redis) | Valkey/Redis en Docker | Broker de `BullMQ`, semáforos de concurrencia SIP en tiempo real, *rate limiting* y coordinación interna de **LiveKit Server** (obligatorio en Self-Hosted). |
-| **Object Storage (S3)** | **Amazon S3** (SSE-KMS + Lifecycle) | **MinIO** (API 100% compatible con S3) | Grabaciones de audio (**OGG/Opus** generadas por **LiveKit Audio-Only Egress**), archivos CSV/XLSX de campañas y respaldos de transcripciones. |
-
-* **Política de retención y optimización de almacenamiento:**
-  * Formato **OGG/Opus a ~24–32 kbps** (voz telefónica nítida): **~0.22 MB por minuto** (aproximadamente 10× más liviano que WAV sin compresión).
-  * **S3 Lifecycle:** 30 días en *S3 Standard* (auditoría inmediata) → transición automática a *S3 Glacier Instant Retrieval* (retención regulatoria/contractual de 1 a 5 años) → expiración/borrado seguro automatizado conforme a políticas de **Habeas Data**.
-
-### 3.8 Pipeline de IA: LLM, STT, TTS, VAD y Cancelación de Ruido
-Se mantiene el **pipeline modular en cascada (STT → Guardrails Python → LLM → TTS)** validado en el PoC (`voice-agent/agent.py`), priorizando **control determinístico en cobranza regulada**, baja latencia y costo predecible frente a modelos *speech-to-speech* nativos (que hoy tienen mayor costo por minuto y menor control auditable sobre cifras y promesas de pago).
-
-| Capa | Proveedor y Modelo Primario (Actual en PoC) | Configuración Clave de Baja Latencia | Proveedor de Respaldo (*Fallback*) |
-| :--- | :--- | :--- | :--- |
-| **VAD (Detección de Voz)** | **Silero VAD** (Open Source local en CPU) | Precalentado en `prewarm()`, `min_silence_duration=0.28s` | N/A (corre local dentro del worker) |
-| **Cancelación de Ruido** | **Krisp** (incluido en LiveKit Cloud SIP) | Activado en troncal SIP (`krisp_enabled=True`) | **RNNoise / DeepFilterNet** (en Self-Hosted) o licencia comercial Krisp |
-| **STT (Voz a Texto)** | **Deepgram Nova-3** (`es`) | Streaming `endpointing_ms=25`, `no_delay=True`, `keyterms` de cobranza Colombia | Azure AI Speech (`es-CO`) / Google Cloud STT v2 |
-| **LLM (Razonamiento)** | **Google Gemini 2.5 Flash** (o `Flash-Lite` según caso) | `thinking_budget=0` / `LOW`, `temperature=0.3`, precalentamiento TLS + `preemptive_generation=True`, `function_tool` determinísticos | OpenAI `GPT-4o-mini` / `GPT-4.1-mini` |
-| **TTS (Texto a Voz)** | **Cartesia Sonic-3** (`es`) | Streaming por WebSocket (~40–90 ms al primer byte de audio) | ElevenLabs Flash v2.5 / Azure Neural TTS (`es-CO`) |
-
-* **Estrategia de resiliencia ante fallos de proveedores IA:** `livekit-agents` soporta `FallbackAdapter` para conmutar automáticamente al proveedor secundario si el primario devuelve timeout o error 5xx, evitando detener una campaña masiva.
-
-### 3.9 Integración con Telefonía Propia (Synerjoy), Numeración y SIP Trunk
-* **Modo Piloto / Microclientes sin troncal propio:** **Twilio Elastic SIP Trunk** con numeración DID dedicada por cliente (o pool de DIDs locales Colombia para mejorar tasa de contestación).
-* **Modo Producción Corporativa (Synerjoy BYOC):** Conexión directa del **SBC / PBX de Synerjoy** (Asterisk, FreeSWITCH, Issabel, Avaya o SBC del operador local) hacia LiveKit SIP mediante:
-  * Señalización cifrada **SIP sobre TLS (puerto 5061)** y audio cifrado **SRTP**.
-  * Conectividad protegida por **VPN Site-to-Site (AWS Site-to-Site VPN)** o **IP Whitelisting estricto** en ambos extremos.
-  * **Bloqueo duro de marcación internacional:** Solo se autorizan destinos `+57` (Colombia) a nivel de validación de NestJS, reglas del troncal SIP y SBC corporativo, previniendo fraude telefónico (*toll fraud*).
-  * Migración sin cambios en el agente: en el código actual basta asignar el `SIP_OUTBOUND_TRUNK_ID` del troncal corporativo por cartera/tenant.
-
-### 3.10 Monitoreo, Logs, Métricas y Manejo de Errores (Observabilidad)
-Se adopta una instrumentación **agnóstica basada en OpenTelemetry** para evitar *vendor lock-in* y permitir pasar de nube a monitoreo corporativo on-premise sin reescribir código:
-* **Logs estructurados en JSON sin PII:** `pino` en NestJS y `structlog` en Python, correlacionados siempre por `call_id`, `campaign_id` y `tenant_id`. Cédulas, nombres completos y teléfonos se enmascaran antes de emitir logs.
-* **Métricas clave de negocio y voz (OpenTelemetry):**
-  * Latencia extremo a extremo por turno (`STT` + `LLM TTFT` + `TTS TTFB` — objetivo `< 900 ms`).
-  * Concurrencia activa por troncal SIP, tasa de contestación, % de buzón (AMD), % de verificación de identidad y % de acuerdos logrados.
-  * Consumo y costo estimado en tiempo real por llamada y por microcliente.
-* **Stack operativo (MVP/Cloud → Producción/On-Prem):**
-  * **Errores y excepciones:** **Sentry** (captura inmediata de fallos en NestJS y Python).
-  * **Salud de colas:** **Bull Board** embebido y protegido por RBAC en NestJS.
-  * **Métricas y logs:** **Grafana Cloud (Loki + Prometheus)** y/o **AWS CloudWatch** en fase inicial; en infraestructura propia, el mismo colector OpenTelemetry exporta a **Prometheus + Grafana + Loki** locales.
-  * **Auditoría conversacional IA (Opcional recomendado):** **Langfuse** (open source, desplegable en Docker) para revisar trazas de prompts, llamadas a herramientas y costo exacto de tokens por cliente.
-
-### 3.11 Seguridad, Autenticación y Gestión de Secretos
-| Dimensión | Implementación Definida |
-| :--- | :--- |
-| **Autenticación y Autorización** | **NestJS JWT** almacenado en cookies **`HttpOnly` + `Secure` + `SameSite`** + **MFA obligatorio (TOTP)** + **RBAC** (`SuperAdmin`, `Supervisor`, `Auditor`, `Microcliente`). En Fase 2: integración **SSO corporativo con Microsoft Entra ID** (compatible con el entorno Microsoft 365 de Synerjoy). |
-| **Aislamiento Multi-Tenant** | **PostgreSQL Row-Level Security (RLS)** reforzado por `tenant_id` en cada consulta (impide fugas cruzadas entre microclientes incluso ante errores de aplicación). |
-| **Seguridad entre Servicios** | Servicios internos en **VPC / subredes privadas** sin exposición pública; validación criptográfica en todos los webhooks; **`voice-agent/` sin acceso directo ni credenciales de PostgreSQL**. |
-| **Gestión de Secretos** | **AWS Secrets Manager** en nube (rotación automática de credenciales de BD y API keys; cero archivos `.env` en producción). Equivalente on-premise: **HashiCorp Vault** o **Infisical** (con compatibilidad hacia **Azure Key Vault** si se integra con Entra ID). |
-| **Protección de Datos y IA** | Cifrado en reposo **AES-256** (RDS y S3 SSE-KMS) y en tránsito **TLS 1.3 / SRTP**. Acceso a grabaciones únicamente por **URLs prefirmadas de corta duración** (ej. 5 min). **Minimización de PII** enviada al LLM (solo nombre, últimos 4 dígitos para validación en herramienta local y saldo; nunca cédula completa ni direcciones) bajo contratos API con cláusula **Zero Data Retention / No-Training**. |
-| **Auditoría Inmutable** | Tabla `audit_logs` (*append-only*) registrando quién subió listas, quién reprodujo grabaciones, cambios en topes de descuento, intentos de verificación de identidad y acuerdos confirmados. |
-
-### 3.12 Infraestructura y Despliegue (Cloud AWS vs. Hardware Local On-Premise)
-* **Empaquetado unificado:** Cada componente (`web`, `backend-api`, `backend-blaster`, `voice-agent`) cuenta con su propio `Dockerfile` optimizado y pipeline CI/CD (GitHub Actions → Amazon ECR).
-* **Región Cloud recomendada — AWS `us-east-1` (N. Virginia):**
-  * **Menor latencia desde Colombia (~50–65 ms)** vía cables submarinos del Caribe frente a `sa-east-1` (São Paulo, que suele enrutar hacia EE. UU. primero o presentar mayor jitter).
-  * **Proximidad directa (<15 ms)** con los endpoints de LiveKit US-East, Deepgram, Cartesia y Gemini, reduciendo los saltos de red del pipeline de voz.
-  * **Costo ~30–40% inferior** en cómputo y almacenamiento frente a `sa-east-1`.
-* **Topología Cloud (AWS):**
-  * `web/` y `backend/` en **Amazon ECS Fargate** detrás de Application Load Balancer (ALB) + WAF.
-  * `voice-agent/` en **Amazon ECS (Fargate o EC2 `c7g`/`c7i` con Auto Scaling)** escalando por número de llamadas concurrentes / CPU.
-  * Datos en **RDS PostgreSQL**, **ElastiCache Valkey/Redis** y **Amazon S3**.
-* **Topología Hardware Local (On-Premise Synerjoy):**
-  * **Piloto / hasta 25 concurrentes:** 1 servidor físico dedicado Linux (ej. 16 vCPU / 32 GB RAM / NVMe + **Docker Compose**).
-  * **Producción empresarial (50–100+ concurrentes):** Clúster mínimo de **2–3 nodos físicos Linux con K3s (Kubernetes ligero)** en alta disponibilidad, separando: Nodo 1 (LiveKit SFU + SIP + TURN + Redis), Nodo 2 (Voice Workers Python + Egress), Nodo 3 (NestJS + Next.js + PostgreSQL + MinIO), protegidos detrás de firewall corporativo/DMZ con IP pública estática y doble canal de Internet dedicado.
-
-### 3.13 Internet / Banda Ancha, Concurrencia y Dependencias Externas
-* **Cálculo de ancho de banda por llamada concurrente:**
-  * Tramo SIP/RTP (G.711 PCMU/PCMA 64 kbps + overhead IP/UDP/SRTP): **~87–100 kbps por sentido** (~200 kbps bidireccional).
-  * Tramo WebRTC (Opus 32–48 kbps + overhead): **~65–80 kbps por sentido**.
-  * Tramo hacia APIs IA (audio PCM 16 kHz a Deepgram ~256 kbps subida + audio TTS de Cartesia ~64–128 kbps bajada + JSON LLM): **~0.35 Mbps**.
-  * **Total conservador con margen de seguridad (factor 2× para picos y señalización):** **~0.50 – 0.65 Mbps simétricos por llamada concurrente** en escenario Self-Hosted/On-Premise (si los workers corren en AWS y LiveKit está en Cloud, el enlace local de Synerjoy solo consume ~0.18 Mbps por llamada del troncal SIP).
-* **Requisitos de calidad de red (QoS) para voz en tiempo real:**
-  * Latencia (RTT) al media server: `< 80 ms` (óptimo `< 60 ms`).
-  * Jitter: `< 20 ms`.
-  * Pérdida de paquetes (*Packet Loss*): `< 0.5%` (crítico para no degradar STT ni generar cortes).
-  * En despliegue On-Premise: **Enlace empresarial dedicado simétrico 1:1** con IP pública fija, puertos UDP abiertos para RTP/WebRTC y **canal de respaldo (failover BGP/SD-WAN)** de segundo operador.
-* **Dependencias externas críticas:**
-  * Proveedores IA (Deepgram, Google Gemini, Cartesia — mitigado con `FallbackAdapter`).
-  * Operador de telefonía (Troncal SIP Synerjoy / Twilio — mitigado con failover entre troncales).
-  * LiveKit Cloud (solo en Escenario A; eliminado en Escenario B Self-Hosted).
+> **Regla de evolución de contenedores:** En fases posteriores de producción se podrán consolidar procesos secundarios por eficiencia operativa, **con la excepción obligatoria del Motor de Marcación Outbound (`#3 outbound-dialer`), que permanecerá siempre independiente** para aislar picos de marcación, colas de reintentos y control regulatorio del resto de la plataforma.
 
 ---
 
-## 4. Comparativa Profunda: LiveKit Cloud (+ Plan Startups) vs. LiveKit Open Source (Self-Hosted)
+### 3.1 Principios de Arquitectura Empresarial (Clean Architecture, Hexagonal y SOLID Pragmático)
 
-Esta tabla responde directamente la consulta sobre **qué componentes se pueden autohospedar, qué limitaciones aparecen y qué costos ocultos o dependencias existen** al comparar ambos escenarios:
+Se conservan los patrones y tecnologías propuestos aplicando **Clean Architecture**, **arquitectura hexagonal (puertos y adaptadores)** y principios **SOLID** donde aportan valor real, **evitando sobre-ingeniería y abstracciones innecesarias**:
 
-### 4.1 Qué queda Gestionado vs. Autohospedado en cada Escenario
+* **Núcleo de Dominio desacoplado (`domain/`):** Reglas de cobranza, validación de ventanas **Ley 2300**, lógica de verificación de identidad, cálculo de acuerdos de pago, cuotas de planes SaaS y asignación de concurrencia. No depende de NestJS, Drizzle, LiveKit ni AWS.
+* **Puertos y Adaptadores (`ports/` & `adapters/`):**
+  * `TelephonyPort`: hoy implementado con **LiveKit Cloud** (`LiveKitSipAdapter`), preparado para conectar **Asterisk PBX / SBC Synerjoy** o **LiveKit Self-Hosted** en Fase Posterior sin alterar casos de uso.
+  * `StoragePort`: almacenamiento local/MinIO compatible con S3 en Fase Actual → **AWS S3** en Fase Posterior con solo cambiar el adaptador de configuración.
+  * `KnowledgeBasePort`: consultas semánticas filtradas por `tenant_id` sobre **PostgreSQL + `pgvector`**.
+  * `AiProviderPorts` (`SttPort`, `LlmPort`, `TtsPort`, `EmbeddingPort`): respaldados por `FallbackAdapter` para intercambiar proveedores IA sin tocar flujos conversacionales.
+* **SOLID pragmático:** Responsabilidad única clara entre contenedores (ej. `outbound-dialer` marca y conecta; `voicebot-*` conversa; `backend-api` persiste y gobierna; `rag-ingestion-worker` indexa Markdown), sin multiplicar capas vacías ni boilerplate innecesario.
 
-| Componente | Escenario A: Híbrido Gestionado *(Recomendado Fase 1–2)* | Escenario B: LiveKit Self-Hosted (AWS EC2 / On-Premise) |
+---
+
+### 3.2 LiveKit Cloud y Telefonía: Operación Dual Inbound y Outbound
+
+* **Rol:** Servidor de medios en tiempo real (WebRTC SFU) y pasarela telefónica SIP (`livekit-sip`) que conecta llamadas telefónicas (PSTN, PBX o IVR externos) con las salas donde atienden los dos VoiceBots.
+* **Fase Actual:** **LiveKit Cloud** (conectado a troncal SIP de pruebas / Twilio).
+* **Fase Posterior:** Integración directa con **Asterisk PBX / SBC corporativo de Synerjoy (BYOC)** mediante SIP TLS (5061) + SRTP, VPN/IP Whitelist y restricción exclusiva a prefijo `+57` (Colombia), además de evaluación de **LiveKit Open Source**.
+* **Flujo Outbound (Marcación Saliente):**
+  1. `outbound-dialer` (`#3`) toma un contacto elegible (validado por Ley 2300 y lista DNC) y verifica cupo disponible en el semáforo de concurrencia en `redis` (`#7`).
+  2. Crea la sala, despacha al agente asignado (`voicebot-intent` `#4` o `voicebot-rag` `#5`) con el contexto mínimo en `metadata` y origina la llamada SIP (`livekit-server-sdk`).
+  3. **Frontera estricta de responsabilidad:** Una vez conectada la llamada con el VoiceBot, **`outbound-dialer` finaliza su trabajo y no administra la conversación**.
+* **Flujo Inbound (Llamadas Entrantes y Transferidas):**
+  1. La plataforma recibe llamadas entrantes o **transferidas desde otras plataformas, PBX corporativos o IVR** a través de *SIP Inbound Trunks* y *Dispatch Rules* de LiveKit.
+  2. El enrutamiento identifica el `tenant_id`, el número DID o cabeceras SIP (ej. `X-Synerjoy-Campaign`, `X-Agent-Type`, documento consultado en IVR) y despacha la llamada al **Agente 1 (Intenciones)** o al **Agente 2 (IA Generativa + RAG)**.
+  3. Las llamadas Inbound consumen un slot del **mismo pool de concurrencia compartida** (con prioridad configurable sobre Outbound para evitar rechazar clientes que llaman o son transferidos).
+
+---
+
+### 3.3 Motor de Marcación Outbound (`#3 outbound-dialer`), Concurrencia Inicial y Escalabilidad
+
+* **Stack:** **Node.js / TypeScript (`BullMQ` sobre Redis `#7`)** ejecutándose en su propio contenedor independiente.
+* **Concurrencia Inicial (Arranque — 4 Llamadas Simultáneas):**
+  * Se configura un techo inicial de **4 llamadas simultáneas** compartidas entre **Inbound y Outbound**, administradas mediante contadores atómicos/semáforos en `redis` (`#7`) y configurables desde el panel web en dos modos:
+    * **Modo Asignación Fija (2 + 2):** 2 slots reservados para **Agente 1 (Intenciones)** y 2 slots para **Agente 2 (IA Generativa + RAG)**.
+    * **Modo Balanceo Dinámico:** Pool unificado de 4 slots que se asignan dinámicamente entre Inbound/Outbound y entre ambos agentes según demanda activa, prioridad Inbound y cuotas del tenant.
+  * **Multi-tenant SaaS:** Cada tenant cuenta con cuotas configurables (concurrencia máxima asignada, minutos mensuales, presupuesto de tokens y agentes habilitados) pensando en futuros planes SaaS.
+* **Escalabilidad sin modificar la lógica de negocio:**
+  * Pasar de **4 → 10 → 50 → 100+ llamadas concurrentes** se resuelve exclusivamente mediante:
+    1. Ajuste de parámetros de concurrencia y límites CPS por tenant/troncal en configuración.
+    2. Escalamiento horizontal de réplicas de contenedores (`voicebot-intent`, `voicebot-rag`, `outbound-dialer`, `backend-api`).
+    3. Incremento de capacidad de cómputo (PC/Servidor → AWS ECS/EC2) y ampliación de cuotas en proveedores (LiveKit, SIP Trunk, Deepgram, Gemini, Cartesia).
+  * **Cero cambios en el núcleo de reglas de negocio o código de conversación.**
+* **Controles críticos integrados en el Marcador:**
+  * **Motor de cumplimiento Ley 2300:** Valida ventanas horarias en Colombia (L-V 7:00 a. m. – 7:00 p. m., Sáb 8:00 a. m. – 3:00 p. m., bloqueo de domingos/festivos) y topes de intentos por titular.
+  * **Detección de Buzón de Voz (AMD):** Detección temprana en los primeros 2–3 segundos para liberar el slot de inmediato sin consumir LLM/TTS innecesario y programar reintento controlado en `BullMQ`.
+
+---
+
+### 3.4 Dos Agentes de Voz (`#4` y `#5`) y Pipeline de Ingesta RAG (`#8`)
+
+La plataforma opera **dos contenedores especializados de VoiceBot** compartiendo los adaptadores de voz (`Silero VAD`, `Deepgram Nova-3`, `Gemini 2.5 Flash`, `Cartesia Sonic-3`), pero con estrategias conversacionales complementarias:
+
+| Aspecto | `#4` VoiceBot Agente 1: Intenciones | `#5` VoiceBot Agente 2: IA Generativa + RAG |
 | :--- | :--- | :--- |
-| **LiveKit Server (WebRTC SFU)** | **Gestionado en LiveKit Cloud** (autoescalado global + TURN incluidos) | **Autohospedado** (binario Go + certificados TLS + puertos UDP 50000–60000 + IP pública fija) |
-| **LiveKit SIP Bridge** | **Gestionado en LiveKit Cloud** | **Autohospedado** (`livekit-sip` en Docker/K8s + puerto SIP 5060/5061 + RTP 10000–20000) |
-| **Grabación (LiveKit Egress)** | **Gestionado en LiveKit Cloud** (escribe directo a tu AWS S3) | **Autohospedado** (servicio `livekit-egress` dedicado en contenedores con CPU reservada → S3/MinIO) |
-| **Cancelación de ruido Krisp** | **Incluido nativamente** en LiveKit Cloud (NC + BVC en troncal SIP) | **NO incluido gratis.** Requiere licencia comercial aparte con Krisp o reemplazar por **RNNoise / DeepFilterNet** (menor calidad en ambientes ruidosos) |
-| **Redis para coordinación LiveKit** | Gestionado internamente por LiveKit Cloud | **Obligatorio provisionar y mantener** (Valkey/Redis HA) |
-| **Telemetría / Analítica de llamadas** | Incluida (panel de sesiones, calidad WebRTC/SIP, logs) | **Debes construirla** (Prometheus + Grafana + OpenTelemetry) |
-| **Workers de Voz (`voice-agent/`)** | **En tu AWS ECS/EC2** (evita pagar $0.01/min de *Managed Agents* en volumen, o en LiveKit Cloud durante los créditos Startups) | **En tu AWS EC2 o servidores locales de Synerjoy** |
-| **Backend (`NestJS`), UI (`Next.js`), BD y S3** | **En tu AWS** (100% propiedad de Synerjoy) | **En tu AWS o 100% On-Premise Synerjoy** (Postgres + Redis + MinIO) |
+| **Propósito** | Conservar el agente actual basado en **intenciones y flujos guiados**. | Atender conversaciones más complejas, objeciones variadas, negociación flexible y dudas sobre políticas. |
+| **Control del Flujo** | Máquina de estados / intenciones con guardrails determinísticos y herramientas (`function_tool`) estrictas. | Generación asistida por contexto recuperado (**RAG**) + guardrails de negocio (límites de descuento, fechas válidas y prohibiciones). |
+| **Fuente de Conocimiento** | Definición estructurada de estados/flujos (gestionable desde el diseñador visual en `web-admin`). | Documentación **Markdown** (guiones, objeciones, negociación, políticas y procedimientos) indexada en **PostgreSQL + `pgvector`**. |
+| **Casos de Uso Típicos** | Recordatorios, cobranza temprana estructurada, confirmación rápida de promesas de pago, campañas outbound estandarizadas. | Cartera de mayor complejidad, manejo profundo de objeciones, negociaciones multi-opción y llamadas inbound/transferidas desde IVR/PBX. |
 
-### 4.2 Limitaciones y Dependencias Adicionales del Autohospedado (Self-Hosted)
-1. **Pérdida de Krisp BVC/NC incluido:** En cobranza telefónica en Colombia, muchos deudores contestan en la calle, transporte público o locales con ruido. Krisp en LiveKit Cloud evita falsos cortes del VAD y mejora notablemente la precisión de Deepgram. En Self-Hosted hay que asumir el costo de licenciar Krisp o aceptar menor calidad con filtros open source.
-2. **Complejidad de red (NAT / Firewall / TURN / Puertos UDP):** Autohospedar WebRTC + SIP exige IPs públicas estáticas, apertura de rangos altos de puertos UDP, configuración correcta de `node_ip` / NAT 1:1 en firewall o SBC, y servidor **TURN/TLS** si hay clientes web detrás de firewalls corporativos estrictos.
-3. **Carga operativa (DevOps / SRE):** Actualizaciones de seguridad de `livekit-server`, `livekit-sip` y `livekit-egress`, monitoreo de caídas, dimensionamiento manual ante picos de campaña y gestión de alta disponibilidad (HA).
-4. **CPU dedicada para Egress:** Grabar decenas de llamadas simultáneas en Self-Hosted requiere aislar `livekit-egress` en nodos dedicados para que los picos de codificación no introduzcan jitter en las llamadas activas.
-
-### 4.3 Oportunidad del Programa LiveKit Startups
-LiveKit ofrece un **Programa para Startups** orientado a proyectos tempranos que elimina casi por completo el costo de plataforma durante el primer año:
-* **Valor aproximado total:** **~$23,000 USD** combinados:
-  * **1 año gratis del Plan Scale** ($500/mes × 12 = **$6,000 USD** ahorrados, incluye 50,000 min/mes de sesiones y preparación SOC 2 / HIPAA).
-  * **$10,000 USD adicionales en créditos de LiveKit Cloud** (aplicables a minutos SIP, WebRTC, Egress y hosting de agentes).
-  * **$7,000 USD en créditos de inferencia** en socios integrados (ej. Deepgram y otros modelos soportados vía LiveKit Inference).
-* **Implicación estratégica para Synerjoy:** Si el proyecto se postula bajo una iniciativa/producto nuevo (por ejemplo, la nueva línea SaaS para microclientes planteada por Gerencia), **el primer año de LiveKit Cloud sale prácticamente a $0 USD**, permitiendo validar operación real, ajustar latencia y medir contactabilidad antes de decidir si justifica invertir en infraestructura y operación DevOps para autohospedar LiveKit.
-
-> **Nota sobre elegibilidad:** Conviene verificar en la postulación si Synerjoy aplica directamente o a través de un spin-off/unidad nueva del producto de microclientes, ya que el programa suele estar dirigido a empresas/startups tempranas con menos de cierto tiempo de constitución o financiación. Incluso **sin** el plan Startups, el Plan **Ship ($50/mes)** cubre cómodamente el piloto inicial.
+* **Flujo del `#8 RAG Ingestion Worker` (Documentos Markdown):**
+  1. Desde `web-admin` (`#1`), un supervisor sube o edita archivos **Markdown (`.md`)** categorizados por `tenant_id`, campaña y tipo (`guion`, `objecion`, `negociacion`, `politica`, `procedimiento`).
+  2. `backend-api` (`#2`) guarda la versión del documento y encola un job en `redis` (`#7`, cola `rag-ingestion`).
+  3. **`rag-ingestion-worker` (`#8`)** procesa el Markdown aplicando *chunking* semántico respetando encabezados (`#`, `##`, `###`) y contexto de sección, calcula *embeddings* y actualiza los vectores e índices HNSW en **`postgres-pgvector` (`#6`)** con versionamiento atómico.
+  4. Durante la llamada, **`voicebot-rag` (`#5`)** consulta el contexto relevante (con latencia objetivo `< 50 ms` vía API interna de `backend-api` + caché en `redis`) estrictamente filtrado por `tenant_id` y vigencia del documento, garantizando respuestas consistentes con las políticas vigentes y registrando qué fragmentos respaldaron la respuesta.
 
 ---
 
-## 5. Dimensionamiento Empresarial, Escalabilidad y Matriz de Costos
+### 3.5 Backend API y Orquestador (`#2 backend-api` — NestJS + Drizzle ORM)
 
-### 5.1 Supuestos Operativos del Modelado
-Para dimensionar con realismo una operación de cobranza en Colombia bajo **Ley 2300**:
-* **Jornada operativa:** 24 días hábiles/mes, ~8 horas efectivas de marcación/día (~192 horas/mes).
-* **Factor de utilización promedio sobre concurrencia pico:** ~65% (las campañas tienen picos al inicio de la mañana y final de la tarde, y valles al mediodía).
-* **Duración promedio de llamada contestada:** 1.8 minutos (conversación natural con verificación + negociación).
-* **Relación llamadas contestadas vs. buzón/AMD:** Se asume ~30% de tiempo adicional de señalización/AMD corto (3–5 seg) sobre llamadas no contestadas, ya contemplado en el margen de telefonía.
-* **Referencia TRM:** `$4,150 COP / USD`.
-
-### 5.2 Dimensionamiento Técnico por Escenario de Concurrencia
-
-| Parámetro | Escenario 1: Piloto / Microclientes (**10 Concurrentes**) | Escenario 2: Operación Media (**50 Concurrentes**) | Escenario 3: Gran Escala BPO (**100 Concurrentes**) |
-| :--- | :---: | :---: | :---: |
-| **Volumen estimado (min efectivos / mes)** | **~25,000 min/mes** *(~580 llamadas/día)* | **~125,000 min/mes** *(~2,900 llamadas/día)* | **~250,000 min/mes** *(~5,800 llamadas/día)* |
-| **Equivalencia aprox. en gestores humanos** | ~5 – 6 gestores | ~27 – 30 gestores | ~55 – 60 gestores |
-| **Canales SIP simultáneos requeridos** | 12 canales (margen 20%) | 60 canales | 120 canales |
-| **Cómputo — `web/` + `backend/` (NestJS + BullMQ)** | 2 vCPU / 4 GB RAM *(2 tareas Fargate)* | 4 vCPU / 8 GB RAM *(2+2 tareas)* | 8 vCPU / 16 GB RAM *(Auto Scaling)* |
-| **Cómputo — `voice-agent/` (Python Workers)** *(~0.25 vCPU y 350 MB por llamada activa)* | 4 vCPU / 8 GB RAM *(1–2 contenedores)* | 16 vCPU / 32 GB RAM *(4 contenedores de 4 vCPU)* | 32 vCPU / 64 GB RAM *(8 contenedores de 4 vCPU)* |
-| **Cómputo ADICIONAL solo si LiveKit es Self-Hosted** *(SFU + SIP + Audio Egress + TURN)* | +4 vCPU / 8 GB RAM *(1 nodo `c7i.xlarge`)* | +12 vCPU / 24 GB RAM *(SFU/SIP `c7i.xlarge` + Egress `c7i.2xlarge`)* | +24 vCPU / 48 GB RAM *(Clúster HA: 2× SFU/SIP + 2× Egress)* |
-| **PostgreSQL (RDS) + Redis (ElastiCache)** | `db.t4g.small` (2 vCPU/2 GB) + `cache.t4g.micro` | `db.t4g.medium` Multi-AZ + `cache.t4g.small` | `db.r6g.large` Multi-AZ + `cache.r6g.large` |
-| **Almacenamiento mensual (Grabaciones OGG + Logs/BD)** *(~0.22 MB/min + 20% transcripts/logs)* | **~6.6 GB / mes** *(~80 GB / año)* | **~33 GB / mes** *(~400 GB / año)* | **~66 GB / mes** *(~800 GB / año)* |
-| **Ancho de banda — Escenario A (Cloud AWS + SIP Synerjoy)** | **5 Mbps simétricos** en sede Synerjoy *(mín. 10 Mbps rec.)* | **15 Mbps simétricos** en sede Synerjoy *(mín. 30 Mbps rec.)* | **30 Mbps simétricos** en sede Synerjoy *(mín. 50 Mbps rec.)* |
-| **Ancho de banda — Escenario B (100% On-Premise Synerjoy)** | **10 Mbps dedicados** *(mín. 20 Mbps rec.)* | **35 Mbps dedicados** *(mín. 60 Mbps rec.)* | **70 Mbps dedicados** *(mín. 100+ Mbps simétricos + respaldo)* |
+* **Stack:** **NestJS (TypeScript)** + **Drizzle ORM** + **OpenAPI / Swagger**.
+* **Principio de dueño único de datos:** Solo `backend-api` accede a **PostgreSQL + `pgvector` (`#6`)** con aislamiento **Row-Level Security (RLS)** por `tenant_id`. Los contenedores Python (`#4` y `#5`) no almacenan credenciales de BD: reciben contexto mínimo en el despacho y reportan resultados, transcripciones, consumo de tokens, CDR y acuerdos mediante **HTTP POST interno firmado (HMAC / Service Token)**.
+* **Módulos principales:**
+  * Gestión Multi-Tenant y **Planes SaaS** (límites de concurrencia, minutos, tokens, agentes habilitados).
+  * Orquestación de **diseñador visual de flujos** (almacenamiento versionado en `JSONB` y publicación hacia los agentes).
+  * Cargue masivo de listas CSV/XLSX (validación E.164 `+57`, deduplicación y lista DNC).
+  * Servicio interno de consulta **RAG** (`/internal/rag/search`) con filtrado RLS y caché en Redis.
+  * Receptor de **Webhooks firmados** (LiveKit SIP/Room/Egress) y registro automático de **CDR**.
+  * Consolidación de **consumo de tokens**, costos por llamada, trazabilidad de negociaciones y acuerdos de pago.
 
 ---
 
-### 5.3 Desglose de Costos Unitarios por Proveedor (Por Minuto Efectivo)
+### 3.6 Interfaz Web de Administración (`#1 web-admin` — Next.js)
 
-> *Nota clave sobre Cartesia TTS:* En una conversación telefónica bilateral, el agente habla aproximadamente el 45–50% del tiempo (~350–420 caracteres por minuto total de llamada). Con planes pagos de volumen (Startup/Scale), esto equivale a **~$0.016 – $0.020 USD por minuto total de llamada** (en el tier Pro inicial de pruebas puede subir a ~$0.030/min).
-
-| Componente / Proveedor | Costo Unitario Referencia (USD / min) | Notas y Supuestos |
-| :--- | :---: | :--- |
-| **STT — Deepgram Nova-3 (`es` streaming)** | **$0.0077** *(~$0.0065 en Growth)* | Tarifa PAYG streaming monolingüe. |
-| **LLM — Google Gemini 2.5 Flash** | **$0.0030** *(~$0.002–$0.004)* | $0.30/1M input + $2.50/1M output (`thinking_budget=0`, turnos cortos de cobranza). |
-| **TTS — Cartesia Sonic-3 (`es`)** | **$0.0180** *(~$0.016–$0.022 en volumen)* | ~400 chars hablados por el agente por min total de llamada. |
-| **Subtotal Pipeline IA (STT + LLM + TTS)** | **$0.0287 / min** | **Fijo independiente de LiveKit Cloud vs. Self-Hosted.** |
-| **Telefonía — Opción 1: Troncal SIP Synerjoy (BYOC)** | **$0.0120 / min** *(~$50 COP/min)* | Tarifa mayorista típica a celular Colombia (incluye margen ~10% de AMD cortos). |
-| **Telefonía — Opción 2: Twilio Elastic SIP (Colombia Móvil)** | **$0.0360 / min** *(base $0.0337 + AMD)* | Ideal para piloto rápido o microclientes sin troncal local. |
-| **LiveKit Cloud (Media SIP + WebRTC + Audio Egress)** *(Workers Python corriendo en tu AWS)* | **~$0.006 – $0.008 / min** *(sobre excedentes)* | Plan Ship ($50/mes, 5k min SIP) o Scale ($500/mes, 50k min SIP; $0.003/min SIP + ~$0.001–0.004/min track/audio egress + ~$0.0005 WebRTC). **Con Plan Startups: $0 el Año 1.** |
+* **Stack:** **Next.js (React + TypeScript + Tailwind CSS + shadcn/ui)** compartiendo tipos y contratos con `backend-api` (`packages/shared/`). No aloja colas ni workers persistentes.
+* **Módulos funcionales contemplados en la GUI:**
+  1. **Diseñador Visual de Flujos para Agentes IA:** Canvas interactivo (ej. React Flow) para crear, editar, versionar y publicar flujos de intenciones, nodos de verificación, reglas de negociación, manejo de objeciones, condiciones de transferencia y prompts del sistema sin tocar código.
+  2. **Monitoreo de Consumo de Tokens y Costos:** Visualización detallada de tokens de entrada/salida (LLM), minutos STT, caracteres TTS y embeddings por llamada, por agente (`Agente 1` vs `Agente 2`), por campaña y por tenant/plan SaaS.
+  3. **Módulo CDR (*Call Detail Records*):** Registro auditable de cada llamada **Inbound y Outbound** (timestamp, dirección, origen/destino, agente asignado, duración total/efectiva, causa de colgado SIP, detección AMD, tipificación, acuerdo cerrado, costo estimado y acceso directo a grabación + transcripción).
+  4. **Dashboard Operativo y Otros Reportes:** KPIs en tiempo real (llamadas concurrentes sobre los 4 slots iniciales o cuota contratada, tasa de contestación, contactabilidad, acuerdos de pago, monto recuperado proyectado, latencia por turno, distribución Inbound/Outbound) y exportación a Excel/CSV/CRM.
+  5. **Gestor de Base de Conocimiento Markdown (RAG):** Carga, edición, previsualización, categorización y estado de indexación de guiones, objeciones, políticas y procedimientos consumidos por `rag-ingestion-worker`.
+  6. **Gestión Multi-Tenant, Campañas y Auditoría:** Administración de carteras/microclientes, cargue de listas, configuración de concurrencia (fija 2+2 o balanceo dinámico), reproductor seguro de grabaciones y línea de tiempo de negociaciones/acuerdos.
 
 ---
 
-### 5.4 Comparativa Mensual Total por Escenario (USD / mes)
+### 3.7 Base de Datos, Almacenamiento y Caché (`#6` y `#7`)
 
-Asumiendo operación productiva con **Troncal SIP propio de Synerjoy ($0.012/min)** y **Workers Python en AWS** *(se muestra en nota el diferencial si se usa Twilio)*:
+| Motor | Fase Actual (Local Docker Compose) | Fase Posterior (Cloud AWS / On-Premise) | Uso Principal |
+| :--- | :--- | :--- | :--- |
+| **PostgreSQL 16 + `pgvector` (`#6`)** | Contenedor Docker `pgvector/pgvector:pg16` con volumen persistente | Amazon RDS for PostgreSQL (Multi-AZ) + `pgvector` *(o servidor dedicado On-Prem)* | Entidades multi-tenant con **RLS** (`tenants`, `saas_plans`, `flows`, `campaigns`, `contacts`, `cdr_calls`, `negotiations`, `agreements`, `token_usage`, `audit_logs`) + tabla de `knowledge_chunks` vectoriales (índice HNSW). |
+| **Redis / Valkey (`#7`)** | Contenedor Docker `redis:7-alpine` / `valkey` | Amazon ElastiCache *(o Redis HA On-Prem)* | Colas `BullMQ` (`outbound-dialer`, `campaign-ingest`, `call-retries`, `rag-ingestion`, `post-call`), semáforos de concurrencia (Inbound/Outbound) y caché RAG. |
+| **Object Storage (Grabaciones y Archivos)** | Volumen local cifrado / **MinIO** compatible con S3 *(o bucket S3 para LiveKit Egress)* | **Amazon S3** (SSE-KMS + Lifecycle Glacier) *(o MinIO On-Prem)* | Grabaciones de audio **OGG/Opus** (~0.22 MB/min vía LiveKit Audio-Only Egress), transcripciones cifradas, archivos CSV/XLSX y respaldos de documentos Markdown. |
+
+* **Optimización y Retención:** Audio en formato **OGG/Opus (~24–32 kbps, ~0.22 MB/min)** — ~10× más liviano que WAV. En Fase Posterior en AWS S3: 30 días en *S3 Standard* → transición automática a *S3 Glacier Instant Retrieval* (1–5 años según mandante) → borrado seguro automatizado por **Habeas Data**.
+
+---
+
+### 3.8 Pipeline de IA: STT, LLM, TTS, VAD, Cancelación de Ruido y Embeddings
+
+Se mantiene el **pipeline modular en cascada (STT → Guardrails / RAG → LLM → TTS)** por su control determinístico en cobranza regulada, baja latencia y costo competitivo frente a modelos *speech-to-speech* nativos:
+
+| Capa | Proveedor y Modelo Primario | Configuración Clave | Respaldo (*Fallback*) |
+| :--- | :--- | :--- | :--- |
+| **VAD** | **Silero VAD** (local CPU en worker) | Precalentado en `prewarm()`, `min_silence_duration=0.28s` | N/A (local) |
+| **Cancelación de Ruido** | **Krisp** (incluido en LiveKit Cloud SIP) | `krisp_enabled=True` en troncal SIP | **RNNoise / DeepFilterNet** o licencia Krisp *(en Self-Hosted)* |
+| **STT** | **Deepgram Nova-3 (`es`)** | Streaming `endpointing_ms=25`, `no_delay=True`, `keyterms` Colombia | Azure AI Speech (`es-CO`) / Google STT v2 |
+| **LLM** | **Google Gemini 2.5 Flash** *(o Flash-Lite)* | `thinking_budget=0/LOW`, `temperature=0.3`, `preemptive_generation=True`, `function_tool` | OpenAI `GPT-4o-mini` / `GPT-4.1-mini` |
+| **TTS** | **Cartesia Sonic-3 (`es`)** | Streaming WebSocket (~40–90 ms TTFB) | ElevenLabs Flash v2.5 / Azure Neural TTS (`es-CO`) |
+| **Embeddings (RAG)** | **Google `gemini-embedding-001`** *(o `text-embedding-004`)* | Vectores almacenados en `pgvector` (HNSW), costo casi despreciable (~$0.0001/consulta) | OpenAI `text-embedding-3-small` / modelo local (`bge-m3`) |
+
+* **Resiliencia:** Uso de `FallbackAdapter` en `livekit-agents` para conmutación automática ante timeouts o errores 5xx sin detener campañas ni atención Inbound.
+
+---
+
+### 3.9 Tratamiento de Datos, Seguridad, Auditoría y Observabilidad
+
+* **Protección de Datos Personales (Ley 1581 / Habeas Data):**
+  * **Minimización de PII hacia IA:** Al LLM solo se envía el contexto estrictamente necesario (nombre de pila, saldo/oferta y validación de últimos dígitos mediante herramienta local); nunca cédula completa, direcciones ni datos sensibles innecesarios. Uso de APIs bajo contratos **Zero Data Retention / No-Training**.
+  * **Aislamiento Multi-Tenant estricto:** **PostgreSQL Row-Level Security (RLS)** en tablas transaccionales y vectores `pgvector` por `tenant_id`, impidiendo fugas de información o de guiones entre microclientes.
+  * **Enmascaramiento en logs:** Logs estructurados en JSON (`pino` en NestJS, `structlog` en Python) correlacionados por `call_id`, `tenant_id` y `agent_type`, enmascarando cédulas y teléfonos.
+* **Conservación Segura de Grabaciones y Transcripciones:**
+  * Cifrado en tránsito (**TLS 1.3 / SIP TLS / SRTP**) y en reposo (**AES-256** en BD y Object Storage).
+  * Acceso desde `web-admin` exclusivamente autenticado (**JWT `HttpOnly` + MFA + RBAC**, con **SSO Microsoft Entra ID** en Fase Posterior) mediante **URLs prefirmadas de expiración corta** (ej. 5 minutos), registrando cada reproducción o descarga.
+* **Trazabilidad Inmutable de Negociaciones y Acuerdos de Pago:**
+  * Tabla `audit_logs` (*append-only*) y modelo estructurado `negotiations` / `agreements` que registran de forma encadenada e inmutable: verificación de identidad, ofertas presentadas, objeciones detectadas, fragmentos RAG consultados (en Agente 2), aceptación del titular, monto/cuotas/fechas pactadas, `call_id` (CDR), transcripción y enlace criptográfico a la grabación de respaldo.
+* **Gestión de Secretos y Observabilidad:**
+  * **Fase Actual (Local):** Variables inyectadas únicamente en tiempo de ejecución vía Docker Compose (nunca versionadas en Git; `.env` en `.gitignore`) + **OpenTelemetry** + **Bull Board** + trazas de consumo de tokens en PostgreSQL.
+  * **Fase Posterior (Producción):** **AWS Secrets Manager** (o **Vault / Infisical** on-prem), **Sentry**, **Grafana + Prometheus + Loki** (o CloudWatch) y **Langfuse** opcional para auditoría detallada de prompts y RAG.
+
+---
+
+### 3.10 Infraestructura y Evolución por Fases (Local → AWS / Asterisk PBX / Self-Hosted)
+
+| Fase | Infraestructura de Aplicación | Plataforma de Voz / Medios | Telefonía | Estado |
+| :--- | :--- | :--- | :--- | :--- |
+| **Fase 1 (Actual)** | **PC / Servidor Local con Docker Compose** *(8 contenedores separados)* | **LiveKit Cloud** | Troncal SIP pruebas / Twilio *(Inbound + Outbound, 4 concurrentes)* | **En ejecución / prioridad inmediata** |
+| **Fase 2 (Posterior — Producción Cloud)** | **AWS (`us-east-1`)**: ECS Fargate/EC2 + RDS PostgreSQL (`pgvector`) + ElastiCache Redis + S3 + Secrets Manager | **LiveKit Cloud** *(con opción Programa Startups)* | **Asterisk PBX / SBC propio de Synerjoy (BYOC)** + Twilio Failover *(10–100+ concurrentes)* | **Fase posterior planificada** |
+| **Fase 3 (Posterior — Evaluación Self-Hosted / On-Prem)** | AWS EC2 o Clúster local Synerjoy (**K3s** + PostgreSQL/`pgvector` + Redis HA + MinIO + Vault) | **LiveKit Open Source** (`livekit-server` + `livekit-sip` + `livekit-egress` + TURN) | **Asterisk PBX / SBC Synerjoy** en red local/VPN | **Sujeto a dimensionamiento real** |
+
+---
+
+## 4. Comparativa: LiveKit Cloud vs. LiveKit Open Source (Self-Hosted)
+
+### 4.1 Resumen Ejecutivo de Decisión (Fase Actual vs. Fase Posterior)
+
+| Concepto | LiveKit Cloud *(Fase Actual)* | LiveKit Self-Hosted *(Fase Posterior)* |
+| :--- | :--- | :--- |
+| **Costo VoiceBot COP/min** | **\$163 a \$201 COP/min estimados** *(~$0.039 – $0.048 USD/min @ TRM \$4,150)* | **Pendiente de dimensionar** *(requiere pruebas de carga y costo operativo real)* |
+| **Esfuerzo de desarrollo** | **Menor** *(SDK + SIP + Egress + Krisp listos)* | **Mayor** *(integración de red, TURN, Egress, monitoreo propio)* |
+| **Esfuerzo de despliegue** | **Bajo** | **Alto** *(IP fija, rangos UDP 50000–60000, certificados TLS, HA)* |
+| **Esfuerzo de operación** | **Bajo** | **Alto** *(DevOps/SRE, parches, escalado manual y soporte 24/7)* |
+| **Escalabilidad** | **Gestionada parcialmente por LiveKit** *(plano de medios SFU/SIP)* | **Administrada internamente** |
+
+### 4.2 Qué queda Gestionado vs. Autohospedado y Consideraciones Técnicas
+
+| Componente | LiveKit Cloud *(Fase Actual y Fase 2 Cloud)* | LiveKit Self-Hosted *(Fase Posterior)* |
+| :--- | :--- | :--- |
+| **LiveKit Server (WebRTC SFU)** | Gestionado (autoescalado + TURN + telemetría) | Autohospedado (`livekit-server` Go + TURN/TLS + UDP 50000–60000) |
+| **LiveKit SIP Bridge** | Gestionado (Inbound y Outbound) | Autohospedado (`livekit-sip` + puertos SIP 5060/5061 + RTP 10000–20000) |
+| **Grabación (Audio Egress)** | Gestionado (OGG/Opus directo a S3/compatible) | Autohospedado (`livekit-egress` en nodos CPU dedicados para evitar jitter) |
+| **Cancelación de Ruido (Krisp)** | **Incluido nativamente** (NC + BVC) | **No incluido gratis:** requiere licencia comercial Krisp o **RNNoise / DeepFilterNet** |
+| **Redis interno de LiveKit** | Gestionado por LiveKit | Obligatorio mantener Redis/Valkey en Alta Disponibilidad (HA) |
+| **8 Contenedores de Synerjoy** | Corren en **Docker Compose local** (Fase 1) o **AWS** (Fase 2) | Corren en **AWS EC2** o **servidores locales On-Premise** |
+
+> **Oportunidad estratégica — LiveKit Startup Program:** Para la etapa de escalamiento en Cloud (Fase 2), si el producto SaaS para microclientes califica al programa de Startups de LiveKit (hasta **~$23,000 USD** entre 1 año del Plan Scale, $10,000 en créditos Cloud y $7,000 en inferencia), se puede operar el primer año de producción casi sin costo de plataforma antes de asumir la complejidad de autohospedar.
+
+---
+
+## 5. Dimensionamiento, Escalabilidad y Proyección de Costos
+
+### 5.1 Escenario de Arranque (4 Concurrentes) y Proyección de Escalamiento (Fase Posterior)
+
+*Supuestos operativos para escenarios de producción (10–100 concurrentes): 24 días hábiles/mes, ~8 h/día, utilización pico promedio ~65%, duración media ~1.8 min, TRM referencia `$4,150 COP/USD`.*
+
+| Parámetro | **Fase 1 (Arranque Local)**<br/>**4 Concurrentes** *(2+2 o Dinámico)* | Fase Posterior: Piloto Cloud<br/>**10 Concurrentes** | Fase Posterior: Operación Media<br/>**50 Concurrentes** | Fase Posterior: Gran Escala BPO<br/>**100 Concurrentes** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Entorno** | **PC Local (Docker Compose — 8 cont.) + LiveKit Cloud** | AWS (`us-east-1`) + LiveKit Cloud | AWS (`us-east-1`) + LiveKit Cloud | AWS (`us-east-1`) + LiveKit Cloud *(o evaluar Self-Hosted)* |
+| **Tráfico Inbound / Outbound** | Compartido (4 slots dinámicos o 2+2) | Compartido (12 canales SIP) | Compartido (60 canales SIP) | Compartido (120 canales SIP) |
+| **Volumen estimado (min/mes)** | Pruebas / Piloto inicial *(hasta ~10k min/mes)* | ~25,000 min/mes | ~125,000 min/mes | ~250,000 min/mes |
+| **Cómputo — App + API + Marcador + RAG Worker** | **Incluido en PC Local** *(4–8 vCPU / 16 GB RAM totales para los 8 contenedores)* | 2 vCPU / 4 GB RAM *(ECS)* | 4 vCPU / 8 GB RAM *(ECS)* | 8 vCPU / 16 GB RAM *(Auto Scaling)* |
+| **Cómputo — VoiceBots (`#4` + `#5`)** *(~0.25 vCPU y 350 MB por llamada)* | ~1–2 vCPU / 2 GB RAM *(en el mismo PC local)* | 4 vCPU / 8 GB RAM *(2 cont.)* | 16 vCPU / 32 GB RAM *(4+ cont.)* | 32 vCPU / 64 GB RAM *(8+ cont.)* |
+| **BD (`PostgreSQL + pgvector`) + `Redis`** | Contenedores `#6` y `#7` locales | RDS `t4g.small` + Redis `t4g.micro` | RDS `t4g.medium` Multi-AZ + `t4g.small` | RDS `r6g.large` Multi-AZ + `r6g.large` |
+| **Almacenamiento mensual (Audio OGG + BD/Vectores)** | < 2.5 GB / mes | ~6.6 GB / mes | ~33 GB / mes | ~66 GB / mes |
+| **Ancho de banda recomendado (simétrico)** | **5–10 Mbps** estables *(RTT < 80 ms, pérdida < 0.5%)* | 10 Mbps *(sede SIP)* | 30 Mbps *(sede SIP)* | 50+ Mbps *(sede SIP + failover)* |
+
+### 5.2 Costos Unitarios de Referencia por Minuto (LiveKit Cloud)
+
+| Componente | Costo Referencia (USD / min) | Costo Referencia (COP / min @ \$4,150) | Notas |
+| :--- | :---: | :---: | :--- |
+| **STT — Deepgram Nova-3 (`es`)** | $0.0077 | ~$32 COP | Streaming monolingüe (`keyterms` cobranza). |
+| **LLM — Google Gemini 2.5 Flash** *(+ Embeddings RAG)* | $0.0030 – $0.0040 | ~$12 – $17 COP | El Agente 2 con RAG suma ~400–800 tokens de contexto (~$0.0005/min extra). |
+| **TTS — Cartesia Sonic-3 (`es`)** | $0.0180 | ~$75 COP | ~400 caracteres hablados por el agente por min de llamada. |
+| **LiveKit Cloud (SIP + WebRTC + Audio Egress)** | $0.0060 – $0.0080 | ~$25 – $33 COP | Plan Ship/Scale sobre excedentes *(cubierto en Año 1 si aplica Plan Startups)*. |
+| **Subtotal VoiceBot IA + LiveKit Cloud (sin telefonía)** | **$0.035 – $0.038 / min** | **~$145 – $158 COP/min** | Base técnica del motor de voz IA. |
+| **Telefonía — Asterisk PBX / Troncal SIP Synerjoy (BYOC)** *(Fase Posterior)* | **$0.0120 / min** | **~$50 COP/min** | **Total todo incluido estimado: ~$0.047 – $0.049 USD/min (~$195 – $201 COP/min).** |
+| **Telefonía — Twilio Elastic SIP (Piloto)** | $0.0360 / min | ~$149 COP/min | Solo piloto rápido o microclientes sin troncal local. |
+
+> **Nota sobre rango de costo VoiceBot:** El rango ejecutivo de **$163 a $201 COP/min** en **LiveKit Cloud** refleja la operación del VoiceBot con **troncal SIP corporativo** (variando entre Agente 1 de intenciones y Agente 2 con contexto RAG + grabación Egress). El costo equivalente de **LiveKit Self-Hosted** queda **pendiente de dimensionar** en Fase Posterior mediante pruebas reales de infraestructura, consumo CPU de Egress, licenciamiento de cancelación de ruido y horas de operación DevOps.
+
+### 5.3 Proyección Mensual Referencial en Fase Posterior (AWS + LiveKit Cloud + SIP Synerjoy)
 
 | Rubro Mensual (USD) | 10 Concurrentes *(25k min/mes)* | 50 Concurrentes *(125k min/mes)* | 100 Concurrentes *(250k min/mes)* |
 | :--- | :---: | :---: | :---: |
-| **1. Pipeline IA** *(Deepgram + Gemini + Cartesia @ $0.0287/min)* | $718 | $3,588 | $7,175 |
+| **1. Pipeline IA** *(Agentes 1 y 2 + RAG @ ~$0.0295/min promedio)* | $738 | $3,688 | $7,375 |
 | **2. Telefonía SIP Synerjoy** *(BYOC @ $0.012/min)* | $300 | $1,500 | $3,000 |
-| **3. AWS Core** *(ECS Web/API/Workers + RDS + Redis + S3 + Secrets + Logs)* | $260 | $780 | $1,450 |
-| **4A. LiveKit Cloud (Escenario A — Sin créditos Startups)** | $170 *(Ship + excedentes)* | $980 *(Scale + excedentes)* | $1,850 *(Scale + excedentes)* |
-| **4A*. LiveKit Cloud (Escenario A — Con Plan Startups Año 1)** | **$0** *(cubierto por créditos)* | **$0** *(cubierto por créditos)* | **$0** *(~6–8 meses cubiertos)* |
-| **4B. Infra Extra LiveKit Self-Hosted (Escenario B en AWS EC2)** *(Sin incluir costo salarial DevOps ni licencia comercial Krisp)* | $155 *(1× `c7i.xlarge` + tráfico)* | $520 *(SFU + Egress + tráfico + LB)* | $1,050 *(Clúster HA + tráfico + LB)* |
-| | | | |
-| **TOTAL ESCENARIO A (LiveKit Cloud Estándar + AWS)** | **$1,448 / mes** *(**$0.058 / min**)* | **$6,848 / mes** *(**$0.055 / min**)* | **$13,475 / mes** *(**$0.054 / min**)* |
-| **TOTAL ESCENARIO A* (LiveKit Startups Año 1 + AWS)** | **$1,278 / mes** *(**$0.051 / min**)* | **$5,868 / mes** *(**$0.047 / min**)* | **$11,625 / mes** *(**$0.047 / min**)* |
-| **TOTAL ESCENARIO B (LiveKit Self-Hosted + AWS)** | **$1,433 / mes** *(**$0.057 / min**)* | **$6,388 / mes** *(**$0.051 / min**)* | **$12,675 / mes** *(**$0.051 / min**)* |
-| *Diferencial si se usa Twilio ($0.036/min) en vez de SIP Synerjoy* | *+$600 / mes* | *+$3,000 / mes* | *+$6,000 / mes* |
+| **3. AWS Core** *(ECS + RDS/pgvector + Redis + S3 + Secrets + Logs)* | $270 | $810 | $1,500 |
+| **4. LiveKit Cloud** *(Sin créditos Startups)* | $170 | $980 | $1,850 |
+| **TOTAL MENSUAL ESTIMADO (USD)** | **$1,478 / mes** *(**$0.059 / min**)* | **$6,978 / mes** *(**$0.056 / min**)* | **$13,725 / mes** *(**$0.055 / min**)* |
+| **TOTAL CON LIVEKIT STARTUPS (AÑO 1)** | **$1,308 / mes** *(**$0.052 / min**)* | **$5,998 / mes** *(**$0.048 / min**)* | **$11,875 / mes** *(**$0.048 / min**)* |
 
-> **Lectura financiera clave para Gerencia y TI:**
-> 1. **El mayor ahorro no está en autohospedar LiveKit al inicio, sino en conectar el Troncal SIP propio de Synerjoy:** pasar de Twilio a SIP Synerjoy ahorra **$3,000 USD/mes** en 50 concurrentes (vs. ~$460 USD/mes de ahorro bruto al autohospedar LiveKit, que además exige tiempo de ingeniería DevOps y sacrifica Krisp incluido).
-> 2. **Comparación frente a operación humana tradicional:** Un gestor humano en BPO en Colombia cuesta en promedio ~$3.5M COP/mes (~$840 USD) para ~4,600 minutos efectivos hablados (**~$0.182 USD/min**). La plataforma IA opera entre **$0.047 y $0.058 USD/min** todo incluido (**reducción del 68% al 74% del costo por minuto efectivo**), con escalabilidad instantánea y viabilidad comercial clara para ofrecer paquetes de costo fijo a microclientes.
+*Frente a la referencia humana tradicional en BPO Colombia (~$3.5M COP/mes ≈ $840 USD para ~4,600 min efectivos = **~$0.182 USD/min** / ~$755 COP/min), la arquitectura proyecta una reducción de costo por minuto efectivo del **67% al 74%**, habilitando modelos comerciales SaaS altamente competitivos.*
 
 ---
 
-## 6. Hoja de Ruta Recomendada de Implementación
+## 6. Hoja de Ruta Actualizada de Implementación
 
-1. **Fase 2.5 — Integración Cloud y Troncal SIP Synerjoy (Semanas 1–2):**
-   * Postular al **LiveKit Startup Program** (o activar plan Ship).
-   * Contenerizar `voice-agent/` en Docker y desplegarlo en **AWS ECS (`us-east-1`)** con **AWS Secrets Manager**.
-   * Conectar el **Troncal SIP de Synerjoy** (SIP TLS/SRTP + VPN/Whitelist + restricción `+57`) en ambiente de pruebas controlado con datos sintéticos.
-2. **Fase 3 — MVP del Marcador *Blaster*, API y Panel Multi-Tenant (Semanas 3–6):**
-   * Construir `backend/` (**NestJS + Drizzle + PostgreSQL RLS + BullMQ + Redis**) con cargue CSV/XLSX a S3, motor **Ley 2300**, detección **AMD** y webhooks firmados.
-   * Construir `web/` (**Next.js**) con autenticación JWT `HttpOnly` + MFA + RBAC, monitoreo de campañas y reproductor de grabaciones (S3 prefirmadas).
-   * Habilitar **LiveKit Audio-Only Egress → S3 (OGG/Opus)** y observabilidad (**OpenTelemetry + Sentry + Bull Board + Grafana/CloudWatch**).
-3. **Fase 4 — Piloto Controlado y Escalado a Microclientes (Mes 2–3):**
-   * Piloto real a **10–25 llamadas concurrentes** sobre una cartera acotada de Synerjoy; medición de latencia, tasa de acuerdos y costo real por minuto.
-   * Integración **SSO Microsoft Entra ID** y habilitación del primer lote de microclientes bajo aislamiento RLS.
-   * Evaluación con métricas reales (>150k min/mes) de mantener **LiveKit Cloud** o migrar el plano de medios a **LiveKit Self-Hosted** en AWS/On-Premise.
+### Fase 1 (Actual) — Plataforma Modular Local (Docker Compose + LiveKit Cloud, 4 Concurrentes)
+1. **Orquestación local de los 8 contenedores** en `docker-compose.yml` siguiendo el flujo de ramas `feature/*` → `develop` en `SynerjoyBPO/synervozia`:
+   * `#6 postgres-pgvector` + `#7 redis` con esquema Drizzle ORM, **RLS multi-tenant**, tablas de CDR, negociaciones, acuerdos, consumo de tokens, `audit_logs` y tabla vectorial `knowledge_chunks`.
+   * `#2 backend-api` (NestJS bajo Clean Architecture / Hexagonal / SOLID pragmático) + `#8 rag-ingestion-worker` para ingesta de documentos **Markdown** (guiones, objeciones, negociación, políticas y procedimientos).
+   * `#3 outbound-dialer` independiente (BullMQ) con control de **4 llamadas simultáneas** (modo 2+2 y balanceo dinámico compartiendo **Inbound + Outbound**), Ley 2300 y AMD.
+   * `#4 voicebot-intent` (Agente 1 actual integrado al backend) + `#5 voicebot-rag` (Agente 2 de IA Generativa + RAG).
+   * `#1 web-admin` (Next.js) con **diseñador visual de flujos**, monitor de **consumo de tokens**, **CDR**, **dashboard/reportes**, cargue de campañas, gestor Markdown y reproductor/trazabilidad de grabaciones y acuerdos.
+2. Validación integral de flujos **Outbound** (marcador → VoiceBot) e **Inbound** (llamadas entrantes/transferidas desde PBX/IVR → VoiceBot) sobre **LiveKit Cloud** con pruebas controladas de 4 llamadas simultáneas.
+
+### Fase 2 (Posterior) — Producción en AWS, Asterisk PBX y Escalamiento SaaS
+1. Migración de los contenedores a **AWS (`us-east-1`)** (ECS + RDS PostgreSQL/`pgvector` + ElastiCache + S3 con SSE-KMS/Lifecycle + AWS Secrets Manager), manteniendo `#3 outbound-dialer` siempre desacoplado.
+2. Integración telefónica con **Asterisk PBX / SBC propio de Synerjoy** (SIP TLS/SRTP + VPN/Whitelist + restricción `+57`) para llamadas Inbound (transferencias desde PBX/IVR) y Outbound.
+3. Activación de **SSO Microsoft Entra ID**, planes comerciales **Multi-tenant SaaS** y escalamiento horizontal a **10–50+ llamadas concurrentes** ajustando cómputo, workers y cuotas sin tocar la lógica de negocio.
+
+### Fase 3 (Posterior) — Dimensionamiento y Evaluación de LiveKit Open Source (Self-Hosted)
+1. Con métricas reales de tráfico, consumo de tokens y calidad de audio en producción, ejecutar el **dimensionamiento técnico y financiero real de LiveKit Self-Hosted** (EC2 u On-Premise), incluyendo pruebas de `livekit-egress`, alternativa a Krisp y carga operativa SRE, para decidir si conviene migrar el plano de medios o continuar en LiveKit Cloud.
 
 ---
 
-## 7. Puntos a Definir con el Área de Tecnología (Synerjoy)
+## 7. Próximos Insumos Técnicos para Arrancar la Fase 1
 
-Para aterrizar los accesos y el piloto controlado, sería muy útil confirmar con el equipo de Ingeniería:
-1. **Telefonía:** Especificaciones del SBC/PBX de Synerjoy (soporte SIP TLS/SRTP, canales disponibles para piloto y si prefieren VPN Site-to-Site o IP Whitelist hacia LiveKit/AWS).
-2. **Nube corporativa:** Confirmar si Synerjoy ya tiene cuenta corporativa en **AWS** (o si prefieren estandarizar el despliegue cloud en **Azure** por su ecosistema Microsoft 365 / Entra ID — la arquitectura Docker + Postgres + Redis + OpenTelemetry es 100% portable entre ambas nubes).
-3. **Retención de grabaciones y cumplimiento:** Tiempo exacto de retención legal/contractual exigido por las entidades mandantes para configurar las reglas de ciclo de vida en S3/MinIO.
-4. **LiveKit Startup Program:** Validar si conviene aplicar como nueva unidad/iniciativa de producto para microclientes y aprovechar la bolsa de créditos del primer año.
+Para iniciar de inmediato la implementación de la Fase 1 sobre `develop` una vez aprobada esta versión de la arquitectura:
+1. **Documentación base en Markdown (Agente 2 — RAG):** Contar con un primer paquete de documentos de ejemplo (guión base, matriz de objeciones frecuentes, reglas de negociación y políticas/procedimientos de cobranza) para validar el `rag-ingestion-worker` y las pruebas de recuperación semántica.
+2. **Reglas de transferencia Inbound:** Confirmar qué cabeceras SIP o criterios (ej. DID o extensión) usarán los PBX/IVR externos al transferir llamadas hacia LiveKit Cloud para enrutar entre el Agente 1 y el Agente 2.
+3. **Campos mínimos del CDR y Reportes:** Confirmar las columnas exactas que requiere Operación/Gerencia en la vista CDR y en el dashboard inicial de reportes para alinear el esquema inicial de PostgreSQL.
