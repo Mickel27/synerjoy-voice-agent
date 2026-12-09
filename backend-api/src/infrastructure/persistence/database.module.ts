@@ -5,6 +5,8 @@ import { Pool } from 'pg';
 import { EnvConfig } from '../config/env.schema';
 import { DatabaseHealthAdapter } from './database-health.adapter';
 import { DRIZZLE_DB, PG_POOL } from './database.tokens';
+import * as schema from './schema';
+import { TenantContextService } from './tenant-context.service';
 
 @Global()
 @Module({
@@ -22,10 +24,11 @@ import { DRIZZLE_DB, PG_POOL } from './database.tokens';
     {
       provide: DRIZZLE_DB,
       inject: [PG_POOL],
-      useFactory: (pool: Pool) => drizzle(pool),
+      useFactory: (pool: Pool) => drizzle(pool, { schema }),
     },
     DatabaseHealthAdapter,
+    TenantContextService,
   ],
-  exports: [PG_POOL, DRIZZLE_DB, DatabaseHealthAdapter],
+  exports: [PG_POOL, DRIZZLE_DB, DatabaseHealthAdapter, TenantContextService],
 })
 export class DatabaseModule {}
