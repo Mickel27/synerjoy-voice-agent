@@ -1,6 +1,7 @@
 export type CallDirection = 'inbound' | 'outbound';
 
 export interface OutboundCallRequest {
+  callId: string;
   tenantId: string;
   campaignId: string;
   contactId: string;
@@ -12,6 +13,7 @@ export interface OutboundCallRequest {
 export interface OutboundCallResult {
   roomName: string;
   sipParticipantId: string;
+  dispatchId?: string;
 }
 
 /**

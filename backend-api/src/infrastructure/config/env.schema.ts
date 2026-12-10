@@ -21,6 +21,30 @@ export const envSchema = z.object({
   BULLMQ_DEFAULT_BACKOFF_MS: z.coerce.number().int().positive().default(5000),
   CALL_MAX_CONCURRENCY_DEFAULT: z.coerce.number().int().positive().default(5),
   CALL_STATE_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
+  TELEPHONY_PROVIDER: z.enum(['mock', 'livekit']).default('mock'),
+  LIVEKIT_URL: z.string().optional().default(''),
+  LIVEKIT_API_KEY: z.string().optional().default(''),
+  LIVEKIT_API_SECRET: z.string().optional().default(''),
+  LIVEKIT_SIP_OUTBOUND_TRUNK_ID: z.string().optional().default(''),
+  LIVEKIT_AGENT_NAME: z.string().min(1).default('synerjoy-cobranza-agent'),
+}).superRefine((data, ctx) => {
+  if (data.TELEPHONY_PROVIDER === 'livekit') {
+    const requiredFields: Array<keyof typeof data> = [
+      'LIVEKIT_URL',
+      'LIVEKIT_API_KEY',
+      'LIVEKIT_API_SECRET',
+      'LIVEKIT_SIP_OUTBOUND_TRUNK_ID',
+    ];
+    for (const field of requiredFields) {
+      if (!data[field]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: `${field} is required when TELEPHONY_PROVIDER=livekit`,
+        });
+      }
+    }
+  }
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

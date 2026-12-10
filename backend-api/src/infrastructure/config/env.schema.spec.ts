@@ -18,7 +18,32 @@ describe('validateEnv', () => {
       BULLMQ_DEFAULT_BACKOFF_MS: 5000,
       CALL_MAX_CONCURRENCY_DEFAULT: 5,
       CALL_STATE_TTL_SECONDS: 3600,
+      TELEPHONY_PROVIDER: 'mock',
+      LIVEKIT_URL: '',
+      LIVEKIT_API_KEY: '',
+      LIVEKIT_API_SECRET: '',
+      LIVEKIT_SIP_OUTBOUND_TRUNK_ID: '',
+      LIVEKIT_AGENT_NAME: 'synerjoy-cobranza-agent',
     });
+  });
+
+  it('requires LiveKit credentials when TELEPHONY_PROVIDER=livekit', () => {
+    expect(() =>
+      validateEnv({
+        TELEPHONY_PROVIDER: 'livekit',
+      }),
+    ).toThrow('LIVEKIT_URL is required when TELEPHONY_PROVIDER=livekit');
+
+    const config = validateEnv({
+      TELEPHONY_PROVIDER: 'livekit',
+      LIVEKIT_URL: 'wss://demo.livekit.cloud',
+      LIVEKIT_API_KEY: 'APIkey',
+      LIVEKIT_API_SECRET: 'secret',
+      LIVEKIT_SIP_OUTBOUND_TRUNK_ID: 'ST_123456',
+    });
+
+    expect(config.TELEPHONY_PROVIDER).toBe('livekit');
+    expect(config.LIVEKIT_AGENT_NAME).toBe('synerjoy-cobranza-agent');
   });
 
   it('coerces numeric environment strings into numbers', () => {
