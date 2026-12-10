@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { RedisModule } from './infrastructure/cache/redis.module';
 import { EnvConfig, validateEnv } from './infrastructure/config/env.schema';
+import { CallsModule } from './infrastructure/http/calls.module';
 import { HealthModule } from './infrastructure/http/health.module';
 import { ObservabilityModule } from './infrastructure/observability/observability.module';
 import { DatabaseModule } from './infrastructure/persistence/database.module';
@@ -61,6 +62,7 @@ import { TelephonyModule } from './infrastructure/telephony/telephony.module';
     TelephonyModule,
     QueuesModule,
     LiveKitWebhookModule,
+    CallsModule,
     HealthModule,
   ],
 })
