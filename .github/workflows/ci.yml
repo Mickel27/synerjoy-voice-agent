@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: Backend API (Typecheck, Build, Tests & Migrations)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-api
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: synerjoy
+          POSTGRES_PASSWORD: synerjoy_ci
+          POSTGRES_DB: synerjoy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U synerjoy -d synerjoy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://synerjoy:synerjoy_ci@localhost:5432/synerjoy_ci
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ''
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend-api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Build NestJS application
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm run test:ci
+
+      - name: Enable pgvector extension & run Drizzle migrations
+        run: |
+          PGPASSWORD=synerjoy_ci psql -h localhost -U synerjoy -d synerjoy_ci -c "CREATE EXTENSION IF NOT EXISTS vector;"
+          npm run db:migrate
+
+  docker-check:
+    name: Docker Compose & Production Image Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml
+        run: docker compose config -q
+
+      - name: Build backend-api production image
+        run: docker build --target production -t synerjoy-backend-api:ci ./backend-api

@@ -5,6 +5,7 @@ import { RedisModule } from './infrastructure/cache/redis.module';
 import { EnvConfig, validateEnv } from './infrastructure/config/env.schema';
 import { HealthModule } from './infrastructure/http/health.module';
 import { DatabaseModule } from './infrastructure/persistence/database.module';
+import { QueuesModule } from './infrastructure/queues/queues.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { DatabaseModule } from './infrastructure/persistence/database.module';
     }),
     DatabaseModule,
     RedisModule,
+    QueuesModule,
     HealthModule,
   ],
 })

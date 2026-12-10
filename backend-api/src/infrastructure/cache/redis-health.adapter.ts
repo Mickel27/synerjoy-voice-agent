@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import Redis from 'ioredis';
 import {
   DependencyHealth,
@@ -7,9 +7,7 @@ import {
 import { REDIS_CLIENT } from './redis.tokens';
 
 @Injectable()
-export class RedisHealthAdapter
-  implements HealthCheckerPort, OnApplicationShutdown
-{
+export class RedisHealthAdapter implements HealthCheckerPort {
   readonly dependencyName = 'redis';
 
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
@@ -31,9 +29,5 @@ export class RedisHealthAdapter
         error: error instanceof Error ? error.message : 'Unknown redis error',
       };
     }
-  }
-
-  async onApplicationShutdown(): Promise<void> {
-    this.redis.disconnect();
   }
 }

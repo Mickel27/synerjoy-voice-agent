@@ -15,6 +15,12 @@ export const envSchema = z.object({
   REDIS_HOST: z.string().min(1).default('localhost'),
   REDIS_PORT: z.coerce.number().int().positive().default(6379),
   REDIS_PASSWORD: z.string().optional().default(''),
+  REDIS_KEY_PREFIX: z.string().min(1).default('synerjoy'),
+  BULLMQ_PREFIX: z.string().min(1).default('synerjoy:bullmq'),
+  BULLMQ_DEFAULT_ATTEMPTS: z.coerce.number().int().positive().default(3),
+  BULLMQ_DEFAULT_BACKOFF_MS: z.coerce.number().int().positive().default(5000),
+  CALL_MAX_CONCURRENCY_DEFAULT: z.coerce.number().int().positive().default(5),
+  CALL_STATE_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

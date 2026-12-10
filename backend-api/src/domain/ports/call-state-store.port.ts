@@ -1,0 +1,42 @@
+export type CallLiveStatus =
+  | 'queued'
+  | 'dialing'
+  | 'in_progress'
+  | 'completed'
+  | 'failed'
+  | 'no_answer';
+
+export interface ActiveCallState {
+  callId: string;
+  tenantId: string;
+  campaignId: string;
+  contactId: string;
+  status: CallLiveStatus;
+  attempt: number;
+  updatedAt: string;
+  roomName?: string;
+  error?: string;
+  metadata?: Record<string, string>;
+}
+
+/**
+ * Puerto de estado efímero de llamadas en vivo e idempotencia.
+ * Respalda transiciones rápidas de estado y previene despachos duplicados.
+ */
+export interface CallStateStorePort {
+  setState(state: ActiveCallState, ttlSeconds?: number): Promise<void>;
+  getState(tenantId: string, callId: string): Promise<ActiveCallState | null>;
+  updateStatus(
+    tenantId: string,
+    callId: string,
+    status: CallLiveStatus,
+    patch?: Partial<Omit<ActiveCallState, 'callId' | 'tenantId' | 'status'>>,
+    ttlSeconds?: number,
+  ): Promise<ActiveCallState | null>;
+  deleteState(tenantId: string, callId: string): Promise<void>;
+  acquireIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+    ttlSeconds?: number,
+  ): Promise<boolean>;
+}
