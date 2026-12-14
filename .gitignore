@@ -13,6 +13,12 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
+# Node.js / NestJS
+node_modules/
+dist/
+coverage/
+.nest/
+
 # OS & IDE files
 .DS_Store
 Thumbs.db

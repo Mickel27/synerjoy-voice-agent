@@ -1,0 +1,103 @@
+%%{init: {'theme': 'base', 'flowchart': {'curve': 'basis', 'nodeSpacing': 28, 'rankSpacing': 44, 'padding': 16, 'wrappingWidth': 340}, 'themeVariables': {'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px', 'primaryColor': '#ffffff', 'primaryTextColor': '#0f172a', 'primaryBorderColor': '#475569', 'lineColor': '#475569', 'edgeLabelBackground': '#ffffff', 'clusterBkg': '#f8fafc', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    %% Declaradas en orden inverso (F3, F2, F1) para que Mermaid las renderice de izquierda a derecha: Fase 1 -> Fase 2 -> Fase 3
+
+    %% ==================== FASE 3 (COLUMNA DERECHA) ====================
+    subgraph F3["FASE 3 (POSTERIOR): LIVEKIT SELF-HOSTED / ON-PREMISE"]
+        direction TB
+        subgraph F3_CORE["Infraestructura Propia (AWS EC2 o K3s On-Premise)"]
+            direction TB
+            F3_APP["<b>Contenedores + Marcador Independiente</b><br/>[1]..[8] en Docker / K3s<br/>PostgreSQL + pgvector | MinIO (S3)<br/>Vault / Infisical | Prometheus + Grafana + Loki"]
+        end
+
+        subgraph F3_LK["LiveKit Open Source (Administracion Interna)"]
+            direction TB
+            F3_LKS["<b>livekit-server + livekit-sip + livekit-egress</b><br/>IP Fija + UDP 50000-60000 + TURN/TLS + Redis HA<br/>Sin Krisp gratis (RNNoise o licencia) | CPU Egress<br/><b>Costo VoiceBot: Pendiente de dimensionar</b><br/>Esfuerzo Dev/Deploy/Ops: Mayor / Alto"]
+        end
+
+        subgraph F3_EXT["Asterisk PBX Local y APIs IA"]
+            direction TB
+            F3_TEL["<b>Asterisk PBX / SBC Local</b><br/>Red Local / VPN + Enlace Dedicado Simetrico<br/>hacia APIs IA (Deepgram + Gemini + Cartesia)"]
+        end
+
+        F3_APP <-->|"LAN / VPC"| F3_LKS
+        F3_LKS <-->|"SIP Local / TLS"| F3_TEL
+    end
+
+    %% ==================== FASE 2 (COLUMNA CENTRAL) ====================
+    subgraph F2["FASE 2 (POSTERIOR): AWS + LIVEKIT CLOUD + ASTERISK PBX"]
+        direction TB
+        subgraph F2_AWS["Cuenta AWS (Escala sin tocar logica de negocio)"]
+            direction TB
+            F2_ECS["<b>ECS Fargate / EC2 (10 - 100+ Concurrentes)</b><br/>Contenedores consolidables excepto<br/><b>[3] Motor de Marcacion (SIEMPRE INDEP.)</b><br/>Replicas Horizontales de Agentes 1 y 2"]
+            F2_DATA["<b>Datos, Secretos y SaaS AWS</b><br/>RDS PostgreSQL + pgvector (RLS SaaS)<br/>ElastiCache Redis | S3 SSE-KMS + Lifecycle<br/>AWS Secrets Manager | SSO Entra ID"]
+            F2_ECS <--> F2_DATA
+        end
+
+        subgraph F2_LK["LiveKit Cloud (Escala / Plan Startups)"]
+            direction TB
+            F2_LKC["<b>SFU + SIP + Egress -> AWS S3</b><br/>Krisp Incluido | Telemetria Nativa<br/>Opcion Plan Startups (~$23k Ano 1)"]
+        end
+
+        subgraph F2_EXT["Telefonia Corporativa Synerjoy"]
+            direction TB
+            F2_TEL["<b>Asterisk PBX / SBC Synerjoy (BYOC)</b><br/>Inbound (PBX/IVR) + Outbound (+57)<br/>SIP TLS/SRTP + VPN/Whitelist | Twilio Failover"]
+        end
+
+        F2_ECS <-->|"SDK + WebRTC"| F2_LKC
+        F2_LKC <-->|"SIP TLS / SRTP"| F2_TEL
+    end
+
+    %% ==================== FASE 1 (COLUMNA IZQUIERDA — ACTUAL) ====================
+    subgraph F1["FASE 1 (ACTUAL): DOCKER COMPOSE LOCAL + LIVEKIT CLOUD"]
+        direction TB
+        subgraph F1_LOCAL["PC / Servidor Local — 8 Contenedores Separados"]
+            direction TB
+            F1_APP["<b>Aplicacion, Marcador y RAG</b><br/>[1] Web Admin Next.js | [2] Backend NestJS<br/>[3] Marcador Outbound BullMQ (Indep.)<br/>[8] RAG Ingestion Worker (Markdown)"]
+            F1_BOTS["<b>VoiceBots y Datos Locales</b><br/>[4] Agente 1 Intenciones | [5] Agente 2 IA+RAG<br/>[6] PostgreSQL + pgvector | [7] Redis<br/><b>4 Llamadas Iniciales (2+2 o Dinamico)</b>"]
+            F1_APP <--> F1_BOTS
+        end
+
+        subgraph F1_LK["LiveKit Cloud (Gestionado)"]
+            direction TB
+            F1_LKC["<b>SFU + SIP Bridge + Audio Egress</b><br/>Krisp NC/BVC Incluido | Inbound + Outbound<br/><b>Costo VoiceBot: $163 - $201 COP/min est.</b><br/>Esfuerzo Dev/Deploy/Ops: Menor / Bajo<br/>Escalabilidad: Gestionada parcialmente"]
+        end
+
+        subgraph F1_EXT["Telefonia Piloto y APIs IA"]
+            direction TB
+            F1_TEL["<b>SIP Pruebas / Twilio + PBX/IVR Inbound</b><br/>APIs IA: Deepgram + Gemini + Cartesia + Embeddings"]
+        end
+
+        F1_BOTS <-->|"SDK + WebRTC"| F1_LKC
+        F1_LKC <-->|"SIP TLS / SRTP"| F1_TEL
+    end
+
+    %% ==================== ESTILOS ====================
+    classDef f1app fill:#dcfce7,stroke:#15803d,color:#0f172a,stroke-width:2px
+    classDef managed fill:#dbeafe,stroke:#1d4ed8,color:#0f172a,stroke-width:2px
+    classDef aws fill:#d1fae5,stroke:#047857,color:#0f172a,stroke-width:2px
+    classDef self fill:#fef3c7,stroke:#b45309,color:#0f172a,stroke-width:2px
+    classDef selfcore fill:#e2e8f0,stroke:#334155,color:#0f172a,stroke-width:2px
+    classDef ext fill:#fae8ff,stroke:#86198f,color:#0f172a,stroke-width:2px
+
+    class F1_APP,F1_BOTS f1app
+    class F1_LKC,F2_LKC managed
+    class F2_ECS,F2_DATA aws
+    class F3_LKS self
+    class F3_APP selfcore
+    class F1_TEL,F2_TEL,F3_TEL ext
+
+    style F1 fill:#f0fdf4,stroke:#16a34a,color:#14532d,stroke-width:2.5px
+    style F1_LOCAL fill:#ecfdf5,stroke:#22c55e,color:#14532d,stroke-width:1.5px
+    style F1_LK fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a,stroke-width:1.5px
+    style F1_EXT fill:#fdf4ff,stroke:#a855f7,color:#581c87,stroke-width:1.5px
+
+    style F2 fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e,stroke-width:2.5px
+    style F2_AWS fill:#ecfdf5,stroke:#10b981,color:#065f46,stroke-width:1.5px
+    style F2_LK fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a,stroke-width:1.5px
+    style F2_EXT fill:#fdf4ff,stroke:#a855f7,color:#581c87,stroke-width:1.5px
+
+    style F3 fill:#fffbeb,stroke:#d97706,color:#78350f,stroke-width:2.5px
+    style F3_CORE fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:1.5px
+    style F3_LK fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:1.5px
+    style F3_EXT fill:#fdf4ff,stroke:#a855f7,color:#581c87,stroke-width:1.5px
