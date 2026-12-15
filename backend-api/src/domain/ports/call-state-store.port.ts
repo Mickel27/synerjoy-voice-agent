@@ -4,7 +4,11 @@ export type CallLiveStatus =
   | 'in_progress'
   | 'completed'
   | 'failed'
-  | 'no_answer';
+  | 'no_answer'
+  | 'voicemail'
+  | 'busy'
+  | 'deferred'
+  | 'blocked';
 
 export interface ActiveCallState {
   callId: string;
