@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from dotenv import load_dotenv
@@ -21,6 +20,12 @@ from livekit.agents import (
 )
 from livekit.plugins import cartesia, deepgram, google, silero
 
+from backend_reporter import (
+    build_call_report_payload,
+    detect_colombian_voicemail,
+    parse_dispatch_context_and_deudor,
+    send_call_report,
+)
 from models import CallState, DeudorCase, pesos_a_palabras
 
 load_dotenv()
@@ -71,6 +76,7 @@ class AgenteCobranzaSynerjoy(Agent):
 
         if digitos_limpios == state.deudor.cedula_ultimos_4:
             state.identidad_verificada = True
+            state.amd_result = "human"
             state.historial_eventos.append("IDENTIDAD_VERIFICADA")
             return {
                 "verificado": True,
@@ -116,6 +122,15 @@ class AgenteCobranzaSynerjoy(Agent):
         state.descuento_ofrecido = True
         cuota_aprox = round(d.saldo_total_cop / max(1, d.max_cuotas))
         state.historial_eventos.append("OFERTA_DESCUENTO_CONSULTADA")
+        state.offers_presented.append(
+            {
+                "type": "descuento_contado_y_cuotas",
+                "pago_contado_cop": d.piso_minimo_quita_cop,
+                "descuento_pct": d.descuento_max_porcentaje,
+                "max_cuotas": d.max_cuotas,
+                "fecha_limite": d.fecha_max_promesa.isoformat(),
+            }
+        )
 
         return {
             "pago_contado_con_descuento_cop": d.piso_minimo_quita_cop,
@@ -190,7 +205,9 @@ class AgenteCobranzaSynerjoy(Agent):
             "cuotas": cuotas,
         }
         state.tipificacion_final = "PROMESA_PAGO"
-        state.historial_eventos.append(f"ACUERDO_APROBADO:{monto_cop}:{fecha_dt.isoformat()}")
+        state.historial_eventos.append(
+            f"ACUERDO_APROBADO:{monto_cop}:{fecha_dt.isoformat()}"
+        )
         logger.info("ACUERDO REGISTRADO: %s", state.acuerdo_registrado)
 
         return {
@@ -208,7 +225,7 @@ class AgenteCobranzaSynerjoy(Agent):
     async def registrar_tipificacion_final(
         self, context: RunContext_T, codigo: str, resumen: str
     ) -> dict[str, Any]:
-        """Registra el resultado final de la gestión para el Excel de retorno de Synerjoy.
+        """Registra el resultado final de la gestión para el retorno al backend de Synerjoy.
 
         Args:
             codigo: Uno de PROMESA_PAGO, YA_PAGO, RENUENTE, TERCERO_EQUIVOCADO, NO_VERIFICADO, SOLICITA_HUMANO.
@@ -223,25 +240,8 @@ class AgenteCobranzaSynerjoy(Agent):
 
 
 def parse_deudor_from_metadata(raw_metadata: str | None) -> DeudorCase:
-    if not raw_metadata:
-        return DeudorCase.demo_default()
-    try:
-        data = json.loads(raw_metadata)
-        return DeudorCase(
-            id_obligacion=data["id_obligacion"],
-            cedula_ultimos_4=str(data["cedula_ultimos_4"]),
-            nombre_deudor=data["nombre_deudor"],
-            entidad_mandante=data["entidad_mandante"],
-            producto=data.get("producto", "Crédito"),
-            dias_mora=int(data["dias_mora"]),
-            saldo_total_cop=int(data["saldo_total_cop"]),
-            piso_minimo_quita_cop=int(data["piso_minimo_quita_cop"]),
-            max_cuotas=int(data.get("max_cuotas", 3)),
-            dias_max_promesa=int(data.get("dias_max_promesa", 5)),
-        )
-    except Exception as exc:
-        logger.warning("Metadata inválida (%s), usando caso demo.", exc)
-        return DeudorCase.demo_default()
+    _, deudor = parse_dispatch_context_and_deudor(raw_metadata)
+    return deudor
 
 
 def build_fast_llm(model_name: str, api_key: str | None) -> google.LLM:
@@ -250,13 +250,11 @@ def build_fast_llm(model_name: str, api_key: str | None) -> google.LLM:
     kwargs: dict[str, Any] = {"model": model_name, "api_key": api_key}
 
     if "gemini-4" in m:
-        # En Gemini 4 evitamos temperature (lo ignora) y evitamos LOW por bug MALFORMED_RESPONSE con tools
         pass
     elif "gemma-4" in m:
         kwargs["thinking_config"] = {"thinking_level": "MINIMAL"}
         kwargs["temperature"] = 0.3
     elif "gemini-3" in m:
-        # En Gemini 3.5/3.8 Flash-Lite, LOW da ~650ms estables con tools
         kwargs["thinking_config"] = {"thinking_level": "LOW"}
         kwargs["temperature"] = 0.3
     elif "gemini-2.5" in m:
@@ -270,23 +268,23 @@ def prewarm(proc: JobProcess) -> None:
     """Precarga Silero VAD en memoria antes de iniciar la llamada (evita lag inicial)."""
     proc.userdata["vad"] = silero.VAD.load(
         min_speech_duration=0.05,
-        min_silence_duration=0.28,  # Bajado de 0.55s -> ahorra 270ms por turno
+        min_silence_duration=0.28,
         activation_threshold=0.5,
     )
 
 
 async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool:
-    """Espera a que el participante entre y, si es llamada SIP, a que conteste el teléfono.
-
-    Retorna True si el participante está activo y listo para escuchar el saludo,
-    o False si colgó / expiró antes de contestar.
-    """
+    """Espera a que el participante entre y, si es llamada SIP, a que conteste el teléfono."""
     participant = await ctx.wait_for_participant()
     if participant.kind != rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
         return True
 
     status = participant.attributes.get("sip.callStatus")
-    logger.info("Participante SIP conectado (%s) con estado inicial: %s", participant.identity, status)
+    logger.info(
+        "Participante SIP conectado (%s) con estado inicial: %s",
+        participant.identity,
+        status,
+    )
     if status == "active":
         await asyncio.sleep(0.4)
         return True
@@ -323,7 +321,6 @@ async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool
             task.cancel()
 
         if answered_event.is_set():
-            # Breve pausa para asegurar que el canal de audio telefónico esté abierto
             await asyncio.sleep(0.4)
             return True
         logger.warning("La llamada SIP no fue contestada (timeout o colgada).")
@@ -337,17 +334,43 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Iniciando sesión de cobranza en sala: %s", ctx.room.name)
     await ctx.connect()
 
-    deudor = parse_deudor_from_metadata(ctx.job.metadata)
+    dispatch_ctx, deudor = parse_dispatch_context_and_deudor(ctx.job.metadata)
     state = CallState(deudor=deudor)
 
-    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    backend_api_url = os.getenv("BACKEND_API_URL", "").strip()
+    internal_secret = os.getenv(
+        "INTERNAL_SERVICE_SECRET", "synerjoy-dev-internal-secret-change-me"
+    )
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     google_api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     cartesia_voice = os.getenv(
         "CARTESIA_VOICE_ID", "846d6cb0-2301-48b6-9683-48f5618ea2f6"
     )
 
+    async def flush_backend_report() -> None:
+        if state.report_sent or not dispatch_ctx.call_id or not backend_api_url:
+            return
+        state.report_sent = True
+        now = datetime.now(timezone.utc)
+        duration = (now - state.started_at).total_seconds()
+        payload = build_call_report_payload(
+            context=dispatch_ctx,
+            state=state,
+            room_name=ctx.room.name,
+            status=state.final_status,
+            duration_seconds=duration,
+            ended_at=now,
+        )
+        await send_call_report(
+            backend_api_url=backend_api_url,
+            internal_secret=internal_secret,
+            call_id=dispatch_ctx.call_id,
+            payload=payload,
+        )
+
+    ctx.add_shutdown_callback(flush_backend_report)
+
     llm_instance = build_fast_llm(gemini_model, google_api_key)
-    # Precalienta la conexión TLS con Google antes de que el usuario hable (~250ms menos en 1er turno)
     try:
         await llm_instance._prewarm_impl()
     except Exception:
@@ -375,11 +398,95 @@ async def entrypoint(ctx: JobContext) -> None:
         ),
         vad=vad_instance,
         userdata=state,
-        # Optimizaciones críticas de latencia conversacional:
-        preemptive_generation=True,  # Empieza a generar respuesta apenas llega transcripción
-        min_endpointing_delay=0.20,  # Bajado de 0.50s -> ahorra 300ms por turno
+        preemptive_generation=True,
+        min_endpointing_delay=0.20,
         max_endpointing_delay=1.20,
     )
+
+    # Captura de transcripción + AMD temprano (detección de buzón de voz en primeros segundos)
+    @session.on("user_input_transcribed")
+    def on_user_transcript(ev: Any) -> None:
+        text = getattr(ev, "transcript", "") or ""
+        is_final = bool(getattr(ev, "is_final", False))
+        if not text.strip():
+            return
+
+        if is_final:
+            state.transcript.append(
+                {
+                    "role": "user",
+                    "text": text.strip(),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+
+        # AMD temprano antes de verificar identidad
+        if not state.identidad_verificada and state.amd_result != "machine":
+            if detect_colombian_voicemail(text):
+                logger.warning(
+                    "AMD detectó buzón de voz temprano en sala %s: %r",
+                    ctx.room.name,
+                    text[:120],
+                )
+                state.amd_result = "machine"
+                state.final_status = "voicemail"
+                state.tipificacion_final = "BUZON_VOZ_AMD"
+                state.resumen_final = "Corte temprano AMD por buzón de voz"
+                state.historial_eventos.append("AMD_VOICEMAIL_DETECTED")
+                asyncio.create_task(ctx.room.disconnect())
+            elif is_final and state.amd_result == "unknown":
+                state.amd_result = "human"
+
+    @session.on("conversation_item_added")
+    def on_conversation_item(ev: Any) -> None:
+        item = getattr(ev, "item", None)
+        role = getattr(item, "role", None)
+        if role == "assistant":
+            text_content = getattr(item, "text_content", None)
+            text = text_content() if callable(text_content) else str(text_content or "")
+            if text.strip():
+                state.transcript.append(
+                    {
+                        "role": "assistant",
+                        "text": text.strip(),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+
+    @session.on("metrics_collected")
+    def on_metrics_collected(ev: Any) -> None:
+        metrics = getattr(ev, "metrics", None)
+        if metrics is None:
+            return
+        metric_type = type(metrics).__name__.lower()
+        if "llm" in metric_type:
+            state.token_usage.append(
+                {
+                    "provider": "google",
+                    "model": gemini_model,
+                    "operation": "llm",
+                    "inputTokens": int(getattr(metrics, "prompt_tokens", 0) or 0),
+                    "outputTokens": int(getattr(metrics, "completion_tokens", 0) or 0),
+                }
+            )
+        elif "stt" in metric_type:
+            state.token_usage.append(
+                {
+                    "provider": "deepgram",
+                    "model": "nova-3",
+                    "operation": "stt",
+                    "sttSeconds": float(getattr(metrics, "audio_duration", 0.0) or 0.0),
+                }
+            )
+        elif "tts" in metric_type:
+            state.token_usage.append(
+                {
+                    "provider": "cartesia",
+                    "model": os.getenv("CARTESIA_MODEL", "sonic-3"),
+                    "operation": "tts",
+                    "ttsCharacters": int(getattr(metrics, "characters_count", 0) or 0),
+                }
+            )
 
     await session.start(
         room=ctx.room,
@@ -389,7 +496,13 @@ async def entrypoint(ctx: JobContext) -> None:
     answered = await wait_for_call_answer(ctx)
     if not answered:
         logger.info("Finalizando sesión porque la llamada no fue contestada.")
+        state.final_status = "no_answer"
+        state.tipificacion_final = "NO_CONTESTA"
+        state.resumen_final = "Llamada SIP no contestada dentro del timeout"
+        await flush_backend_report()
         return
+
+    state.answered_at = datetime.now(timezone.utc)
 
     await session.generate_reply(
         instructions=(
@@ -404,6 +517,6 @@ if __name__ == "__main__":
         WorkerOptions(
             entrypoint_fnc=entrypoint,
             prewarm_fnc=prewarm,
-            agent_name="synerjoy-cobranza-agent",
+            agent_name=os.getenv("LIVEKIT_AGENT_NAME", "synerjoy-cobranza-agent"),
         )
     )
