@@ -35,6 +35,7 @@ interface CallMetadataPayload {
   campaignId?: string;
   contactId?: string;
   leaseId?: string;
+  concurrencyResource?: string;
 }
 
 interface RawBodyRequest extends Request {
@@ -56,6 +57,10 @@ function parseCallMetadata(raw?: string): CallMetadataPayload {
       contactId:
         typeof parsed.contactId === 'string' ? parsed.contactId : undefined,
       leaseId: typeof parsed.leaseId === 'string' ? parsed.leaseId : undefined,
+      concurrencyResource:
+        typeof parsed.concurrencyResource === 'string'
+          ? parsed.concurrencyResource
+          : undefined,
     };
   } catch {
     return {};
@@ -130,6 +135,8 @@ export class LiveKitWebhookController {
       campaignId: participantMeta.campaignId ?? roomMeta.campaignId,
       contactId: participantMeta.contactId ?? roomMeta.contactId,
       leaseId: participantMeta.leaseId ?? roomMeta.leaseId,
+      concurrencyResource:
+        participantMeta.concurrencyResource ?? roomMeta.concurrencyResource,
     };
 
     if (eventName === 'participant_joined' && meta.tenantId && meta.callId) {
@@ -151,11 +158,14 @@ export class LiveKitWebhookController {
         { roomName },
       );
 
-      if (meta.campaignId && meta.leaseId) {
+      const releaseResource =
+        meta.concurrencyResource ??
+        (meta.campaignId ? `campaign:${meta.campaignId}:calls` : undefined);
+      if (releaseResource && meta.leaseId) {
         await this.concurrencyLimiter.release(
           {
             tenantId: meta.tenantId,
-            resource: `campaign:${meta.campaignId}:calls`,
+            resource: releaseResource,
           },
           meta.leaseId,
         );

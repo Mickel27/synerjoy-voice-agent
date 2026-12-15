@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema';
@@ -56,13 +57,13 @@ async function seed(): Promise<void> {
       .returning();
 
     // 3. VoiceBot Agente 1 (Intenciones — Determinístico)
-    await db
+    const [intentAgent] = await db
       .insert(schema.agents)
       .values({
         tenantId: tenant.id,
         name: 'Agente 1 — Cobranza Intenciones',
         type: 'intent',
-        livekitAgentName: 'synerjoy-voicebot-intent',
+        livekitAgentName: 'synerjoy-cobranza-agent',
         systemPrompt:
           'Eres un asesor virtual de cobranza de Synerjoy BPO en español colombiano. Verifica identidad con los últimos 4 dígitos del documento antes de revelar saldos u ofertas, y usa exclusivamente las herramientas determinísticas.',
         guardrailsConfig: {
@@ -71,9 +72,11 @@ async function seed(): Promise<void> {
           enforceLaw2300: true,
         },
       })
-      .onConflictDoNothing({
+      .onConflictDoUpdate({
         target: [schema.agents.tenantId, schema.agents.name],
-      });
+        set: { updatedAt: new Date() },
+      })
+      .returning();
 
     // 4. VoiceBot Agente 2 (IA Generativa + RAG)
     await db
@@ -96,7 +99,56 @@ async function seed(): Promise<void> {
         target: [schema.agents.tenantId, schema.agents.name],
       });
 
-    // 5. Initial Audit Log entry (append-only hash chain root)
+    // 5. Demo Campaign & Contact for E2E Sprint 3 validation
+    const [existingCampaign] = await db
+      .select()
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.tenantId, tenant.id))
+      .limit(1);
+
+    const demoCampaign =
+      existingCampaign ??
+      (
+        await db
+          .insert(schema.campaigns)
+          .values({
+            tenantId: tenant.id,
+            agentId: intentAgent.id,
+            name: 'Campaña Piloto Mora Temprana (Sprint 3)',
+            portfolioName: 'Banco Aliado Demo',
+            status: 'active',
+            maxAttemptsPerContact: 3,
+            maxCallsPerSecond: 2,
+            enforceLaw2300: true,
+          })
+          .returning()
+      )[0];
+
+    const [demoContact] = await db
+      .insert(schema.contacts)
+      .values({
+        tenantId: tenant.id,
+        campaignId: demoCampaign.id,
+        externalRef: 'OBL-2026-88412',
+        firstName: 'Carlos Andrés Gómez',
+        documentLast4: '8912',
+        phoneE164: '+573001234567',
+        totalDebtCop: '1850000.00',
+        daysOverdue: 38,
+        maxDiscountPct: '20.00',
+        extraPayload: {
+          entidad_mandante: 'Banco Aliado',
+          producto: 'Tarjeta de Crédito Clásica',
+          max_cuotas: 3,
+        },
+      })
+      .onConflictDoUpdate({
+        target: [schema.contacts.campaignId, schema.contacts.externalRef],
+        set: { updatedAt: new Date() },
+      })
+      .returning();
+
+    // 6. Initial Audit Log entry (append-only hash chain root)
     const entryHash = createHash('sha256')
       .update(`${tenant.id}:seed:init`)
       .digest('hex');
@@ -114,7 +166,7 @@ async function seed(): Promise<void> {
     });
 
     console.log(
-      `Seed completed: plan=${plan.code}, tenant=${tenant.slug} (${tenant.id})`,
+      `Seed completed: plan=${plan.code}, tenant=${tenant.slug} (${tenant.id}), campaign=${demoCampaign.id}, contact=${demoContact.id}`,
     );
   } finally {
     await pool.end();
