@@ -1,3 +1,5 @@
+import { ConcurrencyMode } from '../concurrency/concurrency-pool.policy';
+
 export interface OutboundCallJobPayload {
   callId: string;
   tenantId: string;
@@ -6,6 +8,10 @@ export interface OutboundCallJobPayload {
   destinationE164: string;
   agentType: 'intent' | 'rag';
   maxConcurrency?: number;
+  concurrencyMode?: ConcurrencyMode;
+  enforceLaw2300?: boolean;
+  maxCallsPerSecond?: number;
+  attempt?: number;
   metadata?: Record<string, string>;
 }
 
@@ -17,6 +23,8 @@ export interface PostCallProcessingJobPayload {
   roomName?: string;
   endedReason: string;
   durationSeconds?: number;
+  amdResult?: 'unknown' | 'human' | 'machine' | 'fax';
+  dispositionCode?: string;
 }
 
 export interface EnqueueJobOptions {

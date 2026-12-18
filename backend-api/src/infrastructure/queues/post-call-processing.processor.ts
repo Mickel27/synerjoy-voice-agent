@@ -22,9 +22,18 @@ export class PostCallProcessingProcessor extends WorkerHost {
     const { callId, tenantId, campaignId, endedReason, durationSeconds } =
       job.data;
 
-    await this.callStateStore.updateStatus(tenantId, callId, 'completed', {
-      roomName: job.data.roomName,
-    });
+    await this.callStateStore.updateStatus(
+      tenantId,
+      callId,
+      'completed',
+      {
+        roomName: job.data.roomName,
+      },
+      {
+        source: 'post_call_worker',
+        reason: endedReason,
+      },
+    );
 
     this.logger.log(
       `Post-llamada procesada callId=${callId} tenant=${tenantId} campaign=${campaignId} reason=${endedReason} durationSec=${durationSeconds ?? 0}`,

@@ -55,21 +55,124 @@ services:
       BULLMQ_PREFIX: ${BULLMQ_PREFIX:-synerjoy:bullmq}
       BULLMQ_DEFAULT_ATTEMPTS: ${BULLMQ_DEFAULT_ATTEMPTS:-3}
       BULLMQ_DEFAULT_BACKOFF_MS: ${BULLMQ_DEFAULT_BACKOFF_MS:-5000}
-      CALL_MAX_CONCURRENCY_DEFAULT: ${CALL_MAX_CONCURRENCY_DEFAULT:-5}
+      CALL_MAX_CONCURRENCY_DEFAULT: ${CALL_MAX_CONCURRENCY_DEFAULT:-4}
+      CONCURRENCY_MODE: ${CONCURRENCY_MODE:-dynamic}
+      INBOUND_PRIORITY_DEFAULT: ${INBOUND_PRIORITY_DEFAULT:-true}
+      INBOUND_RESERVED_SLOTS: ${INBOUND_RESERVED_SLOTS:-0}
+      OUTBOUND_MAX_CPS_DEFAULT: ${OUTBOUND_MAX_CPS_DEFAULT:-1}
+      LAW2300_ENABLED_DEFAULT: ${LAW2300_ENABLED_DEFAULT:-true}
+      CALL_RETRY_DELAY_MS: ${CALL_RETRY_DELAY_MS:-1800000}
       CALL_STATE_TTL_SECONDS: ${CALL_STATE_TTL_SECONDS:-3600}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-synerjoy-dev-internal-secret-change-me}
+      TELEPHONY_PROVIDER: ${TELEPHONY_PROVIDER:-mock}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_SIP_OUTBOUND_TRUNK_ID: ${LIVEKIT_SIP_OUTBOUND_TRUNK_ID:-}
+      LIVEKIT_SIP_INBOUND_TRUNK_ID: ${LIVEKIT_SIP_INBOUND_TRUNK_ID:-}
+      LIVEKIT_SIP_INBOUND_ROOM_PREFIX: ${LIVEKIT_SIP_INBOUND_ROOM_PREFIX:-inbound-}
+      DEFAULT_INBOUND_TENANT_SLUG: ${DEFAULT_INBOUND_TENANT_SLUG:-synerjoy-demo}
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-synerjoy-cobranza-agent}
+      LIVEKIT_AGENT_NAME_RAG: ${LIVEKIT_AGENT_NAME_RAG:-synerjoy-voicebot-rag}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    depends_on:
+      postgres-pgvector:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - synerjoy-net
+
+  outbound-dialer:
+    build:
+      context: ./outbound-dialer
+      dockerfile: Dockerfile
+      target: ${DIALER_DOCKER_TARGET:-development}
+    container_name: synerjoy-outbound-dialer
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DIALER_HEALTH_PORT: ${DIALER_HEALTH_PORT:-3001}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-synerjoy}
+      BULLMQ_PREFIX: ${BULLMQ_PREFIX:-synerjoy:bullmq}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      CALL_MAX_CONCURRENCY_DEFAULT: ${CALL_MAX_CONCURRENCY_DEFAULT:-4}
+      CONCURRENCY_MODE: ${CONCURRENCY_MODE:-dynamic}
+      INBOUND_PRIORITY_DEFAULT: ${INBOUND_PRIORITY_DEFAULT:-true}
+      INBOUND_RESERVED_SLOTS: ${INBOUND_RESERVED_SLOTS:-0}
+      OUTBOUND_MAX_CPS_DEFAULT: ${OUTBOUND_MAX_CPS_DEFAULT:-1}
+      LAW2300_ENABLED_DEFAULT: ${LAW2300_ENABLED_DEFAULT:-true}
+      CALL_STATE_TTL_SECONDS: ${CALL_STATE_TTL_SECONDS:-3600}
+      BACKEND_API_URL: http://backend-api:3000
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-synerjoy-dev-internal-secret-change-me}
       TELEPHONY_PROVIDER: ${TELEPHONY_PROVIDER:-mock}
       LIVEKIT_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LIVEKIT_SIP_OUTBOUND_TRUNK_ID: ${LIVEKIT_SIP_OUTBOUND_TRUNK_ID:-}
       LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-synerjoy-cobranza-agent}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LIVEKIT_AGENT_NAME_RAG: ${LIVEKIT_AGENT_NAME_RAG:-synerjoy-voicebot-rag}
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      - "${DIALER_HEALTH_PORT:-3001}:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     depends_on:
-      postgres-pgvector:
-        condition: service_healthy
       redis:
+        condition: service_healthy
+      backend-api:
+        condition: service_healthy
+    networks:
+      - synerjoy-net
+
+  voicebot-intent:
+    build:
+      context: ./voice-agent
+      dockerfile: Dockerfile
+    container_name: synerjoy-voicebot-intent
+    restart: unless-stopped
+    environment:
+      VOICEBOT_HEALTH_PORT: ${VOICEBOT_HEALTH_PORT:-8081}
+      TELEPHONY_PROVIDER: ${TELEPHONY_PROVIDER:-mock}
+      BACKEND_API_URL: http://backend-api:3000
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-synerjoy-dev-internal-secret-change-me}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-synerjoy-cobranza-agent}
+      LIVEKIT_SIP_INBOUND_ROOM_PREFIX: ${LIVEKIT_SIP_INBOUND_ROOM_PREFIX:-inbound-}
+      LIVEKIT_WORKER_PORT: ${LIVEKIT_WORKER_PORT:-8082}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+      CARTESIA_VOICE_ID: ${CARTESIA_VOICE_ID:-846d6cb0-2301-48b6-9683-48f5618ea2f6}
+      CARTESIA_MODEL: ${CARTESIA_MODEL:-sonic-3}
+    ports:
+      - "${VOICEBOT_HEALTH_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      backend-api:
         condition: service_healthy
     networks:
       - synerjoy-net

@@ -37,6 +37,7 @@ describe('PostCallProcessingProcessor', () => {
       'call-101',
       'completed',
       { roomName: 'synerjoy-room-101' },
+      { source: 'post_call_worker', reason: 'participant_left' },
     );
   });
 
@@ -58,6 +59,7 @@ describe('PostCallProcessingProcessor', () => {
       'call-102',
       'completed',
       { roomName: 'synerjoy-room-102' },
+      { source: 'post_call_worker', reason: 'room_finished' },
     );
   });
 });

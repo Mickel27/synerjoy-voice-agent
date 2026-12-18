@@ -49,3 +49,17 @@ uv run python agent.py console
    ```powershell
    uv run python make_call.py +573XXXXXXXXX
    ```
+
+---
+
+## Paso 4: Recibir llamadas entrantes y transferidas (SIP Inbound)
+1. Registra el **SIP Inbound Trunk** y la **SIP Dispatch Rule** en LiveKit Cloud (con soporte de cabeceras `X-Synerjoy-Tenant`, `X-Synerjoy-Campaign`, `X-Agent-Type`, `X-Synerjoy-Document` y `X-Synerjoy-Obligation`):
+   ```powershell
+   uv run python setup_inbound_sip.py --number +1XXXXXXXXXX --tenant-slug synerjoy-demo --agent-type intent
+   ```
+   Para consultar o limpiar los recursos configurados:
+   ```powershell
+   uv run python setup_inbound_sip.py --list
+   ```
+2. En Twilio Elastic SIP Trunk (o tu PBX/Asterisk), configura el **Origination SIP URI** apuntando al SIP URI de tu proyecto LiveKit Cloud.
+3. Al ingresar una llamada entrante, el agente consulta `POST /internal/inbound/resolve` (firmado HMAC) contra `backend-api` para identificar tenant, titular y cupo en el pool de concurrencia compartida, atiende la conversación respetando Habeas Data y reporta el CDR con `direction: "inbound"` al colgar.

@@ -74,13 +74,66 @@ jobs:
       - name: Run unit tests
         run: npm run test:ci
 
-      - name: Enable pgvector extension & run Drizzle migrations
+      - name: Enable pgvector extension, run Drizzle migrations & seed
         run: |
           PGPASSWORD=synerjoy_ci psql -h localhost -U synerjoy -d synerjoy_ci -c "CREATE EXTENSION IF NOT EXISTS vector;"
           npm run db:migrate
+          npm run db:seed
+
+  outbound-dialer-ci:
+    name: Outbound Dialer (Typecheck, Build & Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: outbound-dialer
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: outbound-dialer/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Build outbound-dialer
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm run test:ci
+
+  voicebot-intent-ci:
+    name: VoiceBot Intent (Python Syntax & Unit Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voice-agent
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Syntax check & unit tests
+        run: |
+          uv run --no-sync python -m py_compile agent.py models.py backend_reporter.py docker_entrypoint.py
+          uv run --no-sync python -c "import tests.test_backend_reporter as t; t.test_detect_colombian_voicemail_matches_carrier_prompts(); t.test_parse_dispatch_context_and_deudor_from_dialer_metadata(); t.test_sign_internal_payload_matches_backend_hmac_contract(); t.test_build_call_report_payload_includes_agreement_and_usage(); print('OK')"
 
   docker-check:
-    name: Docker Compose & Production Image Check
+    name: Docker Compose & Production Images Check
     runs-on: ubuntu-latest
 
     steps:
@@ -92,3 +145,9 @@ jobs:
 
       - name: Build backend-api production image
         run: docker build --target production -t synerjoy-backend-api:ci ./backend-api
+
+      - name: Build outbound-dialer production image
+        run: docker build --target production -t synerjoy-outbound-dialer:ci ./outbound-dialer
+
+      - name: Build voicebot-intent image
+        run: docker build -t synerjoy-voicebot-intent:ci ./voice-agent

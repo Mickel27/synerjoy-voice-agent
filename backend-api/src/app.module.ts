@@ -7,6 +7,7 @@ import { RedisModule } from './infrastructure/cache/redis.module';
 import { EnvConfig, validateEnv } from './infrastructure/config/env.schema';
 import { CallsModule } from './infrastructure/http/calls.module';
 import { HealthModule } from './infrastructure/http/health.module';
+import { InternalModule } from './infrastructure/internal/internal.module';
 import { ObservabilityModule } from './infrastructure/observability/observability.module';
 import { DatabaseModule } from './infrastructure/persistence/database.module';
 import { QueuesModule } from './infrastructure/queues/queues.module';
@@ -28,12 +29,14 @@ import { TelephonyModule } from './infrastructure/telephony/telephony.module';
           pinoHttp: {
             level: config.get('LOG_LEVEL', { infer: true }),
             genReqId: (req: IncomingMessage, res: ServerResponse) => {
-              const incoming = req.headers['x-request-id'];
+              const incoming =
+                req.headers['x-correlation-id'] ?? req.headers['x-request-id'];
               const requestId =
                 typeof incoming === 'string' && incoming.trim().length > 0
                   ? incoming.trim()
                   : randomUUID();
               res.setHeader('x-request-id', requestId);
+              res.setHeader('x-correlation-id', requestId);
               return requestId;
             },
             redact: {
@@ -62,6 +65,7 @@ import { TelephonyModule } from './infrastructure/telephony/telephony.module';
     TelephonyModule,
     QueuesModule,
     LiveKitWebhookModule,
+    InternalModule,
     CallsModule,
     HealthModule,
   ],

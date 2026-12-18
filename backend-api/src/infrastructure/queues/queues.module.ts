@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EnvConfig } from '../config/env.schema';
 import { BullMqCallQueueAdapter } from './bullmq-call-queue.adapter';
-import { OutboundCallProcessor } from './outbound-call.processor';
 import { PostCallProcessingProcessor } from './post-call-processing.processor';
 import { CALL_QUEUE_PORT, QUEUE_NAMES } from './queues.constants';
 
@@ -49,7 +48,6 @@ import { CALL_QUEUE_PORT, QUEUE_NAMES } from './queues.constants';
       provide: CALL_QUEUE_PORT,
       useExisting: BullMqCallQueueAdapter,
     },
-    OutboundCallProcessor,
     PostCallProcessingProcessor,
   ],
   exports: [BullModule, BullMqCallQueueAdapter, CALL_QUEUE_PORT],

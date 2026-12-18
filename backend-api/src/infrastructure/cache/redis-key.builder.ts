@@ -35,4 +35,16 @@ export class RedisKeyBuilder {
       ...cleanSegments,
     ].join(':');
   }
+
+  forGlobal(namespace: string, ...segments: string[]): string {
+    const cleanNamespace = namespace.trim();
+    if (!cleanNamespace) {
+      throw new Error('namespace is required to build a Redis key');
+    }
+    const cleanSegments = segments
+      .map((segment) => segment.trim())
+      .filter((segment) => segment.length > 0);
+
+    return [this.prefix, 'global', cleanNamespace, ...cleanSegments].join(':');
+  }
 }

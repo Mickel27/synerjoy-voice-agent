@@ -4,7 +4,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { EnvConfig } from '../config/env.schema';
 import { DatabaseHealthAdapter } from './database-health.adapter';
-import { DRIZZLE_DB, PG_POOL } from './database.tokens';
+import {
+  CALL_REPORT_REPOSITORY_PORT,
+  DRIZZLE_DB,
+  PG_POOL,
+} from './database.tokens';
+import { DrizzleCallReportRepository } from './drizzle-call-report.repository';
 import * as schema from './schema';
 import { TenantContextService } from './tenant-context.service';
 
@@ -28,7 +33,19 @@ import { TenantContextService } from './tenant-context.service';
     },
     DatabaseHealthAdapter,
     TenantContextService,
+    DrizzleCallReportRepository,
+    {
+      provide: CALL_REPORT_REPOSITORY_PORT,
+      useExisting: DrizzleCallReportRepository,
+    },
   ],
-  exports: [PG_POOL, DRIZZLE_DB, DatabaseHealthAdapter, TenantContextService],
+  exports: [
+    PG_POOL,
+    DRIZZLE_DB,
+    DatabaseHealthAdapter,
+    TenantContextService,
+    DrizzleCallReportRepository,
+    CALL_REPORT_REPOSITORY_PORT,
+  ],
 })
 export class DatabaseModule {}
