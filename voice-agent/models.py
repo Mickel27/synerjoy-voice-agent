@@ -60,6 +60,8 @@ class CallState:
     """Estado mutable durante la llamada (accesible desde las tools determinísticas y reporter)."""
 
     deudor: DeudorCase
+    direction: str = "outbound"
+    caller_identified: bool = True
     identidad_verificada: bool = False
     intentos_verificacion: int = 0
     descuento_ofrecido: bool = False
@@ -75,4 +77,5 @@ class CallState:
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     answered_at: datetime | None = None
     final_status: str = "completed"
+    sip_hangup_cause: str | None = None
     report_sent: bool = False

@@ -16,8 +16,16 @@ import {
   RecordCallReportOutput,
   RecordCallReportUseCase,
 } from '../../application/internal/record-call-report.use-case';
+import {
+  ResolveInboundCallOutput,
+  ResolveInboundCallUseCase,
+} from '../../application/internal/resolve-inbound-call.use-case';
 import { InternalHmacGuard } from './internal-hmac.guard';
-import { AuthorizeDialerCallDto, RecordCallReportDto } from './internal.dto';
+import {
+  AuthorizeDialerCallDto,
+  RecordCallReportDto,
+  ResolveInboundCallDto,
+} from './internal.dto';
 
 @ApiTags('Internal (Signed HMAC)')
 @UseGuards(InternalHmacGuard)
@@ -26,7 +34,25 @@ export class InternalController {
   constructor(
     private readonly authorizeDialerCall: AuthorizeDialerCallUseCase,
     private readonly recordCallReport: RecordCallReportUseCase,
+    private readonly resolveInboundCall: ResolveInboundCallUseCase,
   ) {}
+
+  @Post('inbound/resolve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Resuelve enrutamiento, tenant, contexto del titular y slot de concurrencia compartida para una llamada SIP Inbound',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Contexto de llamada entrante resuelto (o rechazo por concurrencia)',
+  })
+  @ApiResponse({ status: 401, description: 'Firma HMAC inválida o expirada' })
+  async resolveInbound(
+    @Body() dto: ResolveInboundCallDto,
+  ): Promise<ResolveInboundCallOutput> {
+    return this.resolveInboundCall.execute(dto);
+  }
 
   @Post('dialer/authorize')
   @HttpCode(HttpStatus.OK)

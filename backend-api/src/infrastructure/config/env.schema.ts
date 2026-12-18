@@ -48,7 +48,11 @@ export const envSchema = z
     LIVEKIT_API_KEY: z.string().optional().default(''),
     LIVEKIT_API_SECRET: z.string().optional().default(''),
     LIVEKIT_SIP_OUTBOUND_TRUNK_ID: z.string().optional().default(''),
+    LIVEKIT_SIP_INBOUND_TRUNK_ID: z.string().optional().default(''),
+    LIVEKIT_SIP_INBOUND_ROOM_PREFIX: z.string().min(1).default('inbound-'),
     LIVEKIT_AGENT_NAME: z.string().min(1).default('synerjoy-cobranza-agent'),
+    LIVEKIT_AGENT_NAME_RAG: z.string().min(1).default('synerjoy-voicebot-rag'),
+    DEFAULT_INBOUND_TENANT_SLUG: z.string().min(1).default('synerjoy-demo'),
   })
   .superRefine((data, ctx) => {
     if (data.TELEPHONY_PROVIDER === 'livekit') {

@@ -63,6 +63,60 @@ describe('RedisCallStateAdapter', () => {
     expect(updated?.status).toBe('dialing');
     expect(updated?.attempt).toBe(1);
     expect(updated?.roomName).toBe('room-123');
+    expect(updated?.transitions).toHaveLength(1);
+    expect(updated?.transitions?.[0]).toMatchObject({
+      from: 'queued',
+      to: 'dialing',
+    });
+    expect(redisMock.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents late webhook from overwriting voicemail terminal status to completed', async () => {
+    const voicemailState: ActiveCallState = {
+      ...sampleState,
+      status: 'voicemail',
+      metadata: { amdResult: 'machine' },
+    };
+    redisMock.get.mockResolvedValue(JSON.stringify(voicemailState));
+
+    const result = await store.updateStatus(
+      't-1',
+      'call-1',
+      'completed',
+      { roomName: 'room-123' },
+      { source: 'webhook', reason: 'room_finished' },
+    );
+
+    expect(result?.status).toBe('voicemail');
+    expect(redisMock.set).not.toHaveBeenCalled();
+  });
+
+  it('merges metadata and allows authoritative voicebot_report to refine completed into voicemail', async () => {
+    const completedState: ActiveCallState = {
+      ...sampleState,
+      status: 'completed',
+      metadata: { destinationE164: '+573001234567' },
+    };
+    redisMock.get.mockResolvedValue(JSON.stringify(completedState));
+
+    const updated = await store.updateStatus(
+      't-1',
+      'call-1',
+      'voicemail',
+      { metadata: { amdResult: 'machine' } },
+      { source: 'voicebot_report', reason: 'amd_voicemail' },
+    );
+
+    expect(updated?.status).toBe('voicemail');
+    expect(updated?.metadata).toEqual({
+      destinationE164: '+573001234567',
+      amdResult: 'machine',
+    });
+    expect(updated?.transitions?.[0]).toMatchObject({
+      from: 'completed',
+      to: 'voicemail',
+      source: 'voicebot_report',
+    });
     expect(redisMock.set).toHaveBeenCalledTimes(1);
   });
 

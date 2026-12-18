@@ -9,6 +9,7 @@ describe('RecordCallReportUseCase', () => {
   const repoMock: jest.Mocked<CallReportRepositoryPort> = {
     getDialerAuthorizationContext: jest.fn(),
     persistCallReport: jest.fn(),
+    updateContactNextRetryAt: jest.fn(),
   };
 
   const stateMock: jest.Mocked<CallStateStorePort> = {
@@ -99,9 +100,16 @@ describe('RecordCallReportUseCase', () => {
       tokenUsageCount: 2,
       leaseReleased: true,
       retryScheduled: false,
+      retryReason: 'non_retryable_outcome',
+      retryCallId: undefined,
       retryJobId: undefined,
       nextRetryAt: undefined,
     });
+    expect(repoMock.updateContactNextRetryAt).toHaveBeenCalledWith(
+      'tenant-uuid',
+      'cnt-uuid',
+      null,
+    );
     expect(limiterMock.release).toHaveBeenCalledWith(
       { tenantId: 'tenant-uuid', resource: 'pool:shared:calls' },
       'lease-1',
@@ -162,13 +170,32 @@ describe('RecordCallReportUseCase', () => {
     });
 
     expect(res.retryScheduled).toBe(true);
+    expect(res.retryReason).toBe('voicemail_amd');
+    expect(res.retryCallId).toBeDefined();
     expect(res.retryJobId).toBe('retry-job-2');
     expect(res.nextRetryAt).toBe(
       bogotaLocalToUtcDate(2026, 12, 16, 7, 0).toISOString(),
     );
+    expect(repoMock.updateContactNextRetryAt).toHaveBeenCalledWith(
+      'tenant-uuid',
+      'cnt-uuid',
+      bogotaLocalToUtcDate(2026, 12, 16, 7, 0),
+    );
+    expect(stateMock.setState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        callId: res.retryCallId,
+        status: 'queued',
+        attempt: 2,
+        metadata: expect.objectContaining({
+          retryOfCallId: 'call-2',
+          retryReason: 'voicemail_amd',
+        }),
+      }),
+    );
     expect(queueMock.enqueueOutboundCall).toHaveBeenCalledWith(
       expect.objectContaining({
         destinationE164: '+573001234567',
+        attempt: 2,
         metadata: expect.objectContaining({
           retryOfCallId: 'call-2',
           retryReason: 'voicemail_amd',
@@ -178,5 +205,120 @@ describe('RecordCallReportUseCase', () => {
         delayMs: expect.any(Number),
       }),
     );
+  });
+
+  it('persists inbound call report with sipHeaders, releases slot, and never schedules outbound retry', async () => {
+    stateMock.getState.mockResolvedValue({
+      callId: 'inbound-call-1',
+      tenantId: 'tenant-uuid',
+      campaignId: 'camp-uuid',
+      contactId: 'cnt-uuid',
+      status: 'in_progress',
+      attempt: 1,
+      updatedAt: '2026-12-16T22:00:00.000Z',
+      metadata: {
+        direction: 'inbound',
+        fromNumber: '+573001234567',
+        toNumber: '+576015550100',
+        leaseId: 'lease-in-1',
+        concurrencyResource: 'pool:shared:calls',
+      },
+    });
+    limiterMock.release.mockResolvedValue(true);
+    repoMock.persistCallReport.mockResolvedValue({
+      persisted: true,
+      cdrCallId: 'cdr-in-1',
+      tokenUsageCount: 1,
+      contactAttemptsCount: 0,
+      maxAttemptsPerContact: 3,
+      contactIsDnc: false,
+      enforceLaw2300: true,
+    });
+
+    const useCase = new RecordCallReportUseCase(
+      repoMock,
+      stateMock,
+      limiterMock,
+      queueMock,
+      1_800_000,
+    );
+
+    const res = await useCase.execute({
+      callId: 'inbound-call-1',
+      tenantId: 'tenant-uuid',
+      agentType: 'intent',
+      direction: 'inbound',
+      status: 'completed',
+      amdResult: 'human',
+      livekitRoomName: 'inbound-_+573001234567_abc',
+      durationSeconds: 62,
+      sipHeaders: {
+        'x-synerjoy-tenant': 'synerjoy-demo',
+        'x-agent-type': 'intent',
+      },
+    });
+
+    expect(res.recorded).toBe(true);
+    expect(res.leaseReleased).toBe(true);
+    expect(res.retryScheduled).toBe(false);
+    expect(repoMock.persistCallReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        direction: 'inbound',
+        fromNumber: '+573001234567',
+        toNumber: '+576015550100',
+        sipHeaders: {
+          'x-synerjoy-tenant': 'synerjoy-demo',
+          'x-agent-type': 'intent',
+        },
+      }),
+    );
+    expect(queueMock.enqueueOutboundCall).not.toHaveBeenCalled();
+  });
+
+  it('skips retry on permanent SIP 404 failure and records reason', async () => {
+    stateMock.getState.mockResolvedValue({
+      callId: 'call-404',
+      tenantId: 'tenant-uuid',
+      campaignId: 'camp-uuid',
+      contactId: 'cnt-uuid',
+      status: 'dialing',
+      attempt: 1,
+      updatedAt: '2026-12-17T15:00:00.000Z',
+      metadata: {
+        destinationE164: '+573001234567',
+      },
+    });
+    repoMock.persistCallReport.mockResolvedValue({
+      persisted: true,
+      cdrCallId: 'cdr-404',
+      tokenUsageCount: 0,
+      contactAttemptsCount: 1,
+      maxAttemptsPerContact: 3,
+      contactIsDnc: false,
+      enforceLaw2300: true,
+    });
+
+    const useCase = new RecordCallReportUseCase(
+      repoMock,
+      stateMock,
+      limiterMock,
+      queueMock,
+      1_800_000,
+      () => bogotaLocalToUtcDate(2026, 12, 17, 10, 0),
+    );
+
+    const res = await useCase.execute({
+      callId: 'call-404',
+      tenantId: 'tenant-uuid',
+      agentType: 'intent',
+      status: 'failed',
+      sipHangupCause: '404 Not Found',
+      livekitRoomName: 'synerjoy-room-404',
+      durationSeconds: 0,
+    });
+
+    expect(res.retryScheduled).toBe(false);
+    expect(res.retryReason).toBe('permanent_sip_failure');
+    expect(queueMock.enqueueOutboundCall).not.toHaveBeenCalled();
   });
 });

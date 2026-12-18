@@ -326,6 +326,18 @@ export class ProcessOutboundCallUseCase {
         metadata: mergedMetadata,
       });
 
+      if (this.callStateStore.setRoomReference) {
+        await this.callStateStore.setRoomReference(dispatchResult.roomName, {
+          callId,
+          tenantId,
+          campaignId,
+          contactId,
+          leaseId: lease.leaseId,
+          concurrencyResource: resolvedSlot.resource,
+          direction: 'outbound',
+        });
+      }
+
       const durationSeconds =
         Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
       this.metrics.recordDispatch(

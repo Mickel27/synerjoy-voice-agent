@@ -31,6 +31,7 @@ export class BackendComplianceClient implements ComplianceClientPort {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-correlation-id': request.callId,
           ...signedHeaders,
         },
         body: rawBody,

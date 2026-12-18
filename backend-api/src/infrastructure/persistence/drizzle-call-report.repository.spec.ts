@@ -1,12 +1,16 @@
 import { DrizzleCallReportRepository } from './drizzle-call-report.repository';
-import { TenantContextService } from './tenant-context.service';
+import { DrizzleDb, TenantContextService } from './tenant-context.service';
 
 describe('DrizzleCallReportRepository', () => {
   const tenantContextMock = {
     withTenant: jest.fn(),
   } as unknown as TenantContextService;
 
-  const repository = new DrizzleCallReportRepository(tenantContextMock);
+  const dbMock = {
+    select: jest.fn(),
+  } as unknown as DrizzleDb;
+
+  const repository = new DrizzleCallReportRepository(tenantContextMock, dbMock);
 
   beforeEach(() => {
     jest.clearAllMocks();

@@ -1,3 +1,8 @@
+import type {
+  CallStateTransition,
+  CallStateTransitionSource,
+} from '../telephony/call-state-machine.policy';
+
 export type CallLiveStatus =
   | 'queued'
   | 'dialing'
@@ -21,6 +26,23 @@ export interface ActiveCallState {
   roomName?: string;
   error?: string;
   metadata?: Record<string, string>;
+  transitions?: CallStateTransition[];
+}
+
+export interface UpdateCallStatusOptions {
+  ttlSeconds?: number;
+  source?: CallStateTransitionSource;
+  reason?: string;
+}
+
+export interface RoomCallReference {
+  callId: string;
+  tenantId: string;
+  campaignId?: string;
+  contactId?: string;
+  leaseId?: string;
+  concurrencyResource?: string;
+  direction?: 'outbound' | 'inbound';
 }
 
 /**
@@ -35,7 +57,7 @@ export interface CallStateStorePort {
     callId: string,
     status: CallLiveStatus,
     patch?: Partial<Omit<ActiveCallState, 'callId' | 'tenantId' | 'status'>>,
-    ttlSeconds?: number,
+    optionsOrTtl?: number | UpdateCallStatusOptions,
   ): Promise<ActiveCallState | null>;
   deleteState(tenantId: string, callId: string): Promise<void>;
   acquireIdempotencyKey(
@@ -43,4 +65,10 @@ export interface CallStateStorePort {
     idempotencyKey: string,
     ttlSeconds?: number,
   ): Promise<boolean>;
+  setRoomReference?(
+    roomName: string,
+    ref: RoomCallReference,
+    ttlSeconds?: number,
+  ): Promise<void>;
+  getRoomReference?(roomName: string): Promise<RoomCallReference | null>;
 }

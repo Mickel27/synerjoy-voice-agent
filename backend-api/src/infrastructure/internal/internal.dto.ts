@@ -14,6 +14,58 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+export class ResolveInboundCallDto {
+  @ApiProperty({ example: 'inbound-_+573001234567_ab12cd' })
+  @IsString()
+  @MinLength(1)
+  roomName!: string;
+
+  @ApiPropertyOptional({ example: '+573001234567' })
+  @IsOptional()
+  @IsString()
+  fromNumber?: string;
+
+  @ApiPropertyOptional({ example: '+14155550100' })
+  @IsOptional()
+  @IsString()
+  toNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  livekitSipCallId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  trunkId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  participantIdentity?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tenantId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tenantSlug?: string;
+
+  @ApiPropertyOptional({ enum: ['intent', 'rag'] })
+  @IsOptional()
+  @IsIn(['intent', 'rag'])
+  agentType?: 'intent' | 'rag';
+
+  @ApiPropertyOptional({ type: Object })
+  @IsOptional()
+  @IsObject()
+  sipHeaders?: Record<string, string>;
+}
+
 export class AuthorizeDialerCallDto {
   @ApiProperty()
   @IsString()
@@ -282,6 +334,11 @@ export class RecordCallReportDto {
   @IsArray()
   @IsObject({ each: true })
   transcript?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional({ type: Object })
+  @IsOptional()
+  @IsObject()
+  sipHeaders?: Record<string, string>;
 
   @ApiPropertyOptional({ type: NegotiationReportDto })
   @IsOptional()

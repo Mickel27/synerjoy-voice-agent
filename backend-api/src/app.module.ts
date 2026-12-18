@@ -29,12 +29,14 @@ import { TelephonyModule } from './infrastructure/telephony/telephony.module';
           pinoHttp: {
             level: config.get('LOG_LEVEL', { infer: true }),
             genReqId: (req: IncomingMessage, res: ServerResponse) => {
-              const incoming = req.headers['x-request-id'];
+              const incoming =
+                req.headers['x-correlation-id'] ?? req.headers['x-request-id'];
               const requestId =
                 typeof incoming === 'string' && incoming.trim().length > 0
                   ? incoming.trim()
                   : randomUUID();
               res.setHeader('x-request-id', requestId);
+              res.setHeader('x-correlation-id', requestId);
               return requestId;
             },
             redact: {

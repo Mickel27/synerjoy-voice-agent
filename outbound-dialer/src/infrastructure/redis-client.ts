@@ -8,6 +8,7 @@ import {
   ConcurrencyLimiterPort,
   ConcurrencyScope,
   RateLimiterPort,
+  RoomCallReference,
 } from '../domain/ports';
 
 const DEFAULT_LEASE_TTL_SECONDS = 600;
@@ -60,6 +61,13 @@ export class DialerRedisKeyBuilder {
       namespace.trim(),
       ...cleanSegments,
     ].join(':');
+  }
+
+  forGlobal(namespace: string, ...segments: string[]): string {
+    const cleanSegments = segments
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    return [this.prefix, namespace.trim(), ...cleanSegments].join(':');
   }
 }
 
@@ -162,6 +170,7 @@ export class RedisCallStateStore implements CallStateStorePort {
   ): Promise<ActiveCallState | null> {
     const redisKey = this.keys.forTenant(tenantId, 'call-state', callId);
     const raw = await this.redis.get(redisKey);
+    const nowIso = new Date().toISOString();
     const existing: ActiveCallState = raw
       ? (JSON.parse(raw) as ActiveCallState)
       : {
@@ -171,14 +180,38 @@ export class RedisCallStateStore implements CallStateStorePort {
           contactId: patch?.contactId ?? 'unknown',
           status,
           attempt: 0,
-          updatedAt: new Date().toISOString(),
+          updatedAt: nowIso,
         };
+
+    const previousStatus = raw ? existing.status : null;
+    const transitions = Array.isArray(existing.transitions)
+      ? [...existing.transitions]
+      : [];
+    if (previousStatus !== status) {
+      transitions.push({
+        from: previousStatus,
+        to: status,
+        at: nowIso,
+        source: 'dialer',
+        reason: patch?.metadata?.blockReason ?? patch?.error ?? status,
+      });
+    }
+
+    const mergedMetadata =
+      existing.metadata || patch?.metadata
+        ? {
+            ...(existing.metadata ?? {}),
+            ...(patch?.metadata ?? {}),
+          }
+        : undefined;
 
     const updated: ActiveCallState = {
       ...existing,
       ...patch,
+      ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
+      transitions: transitions.slice(-20),
       status,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     await this.redis.set(
@@ -188,5 +221,15 @@ export class RedisCallStateStore implements CallStateStorePort {
       this.defaultTtlSeconds,
     );
     return updated;
+  }
+
+  async setRoomReference(
+    roomName: string,
+    ref: RoomCallReference,
+    ttlSeconds?: number,
+  ): Promise<void> {
+    const redisKey = this.keys.forGlobal('room-call-ref', roomName);
+    const ttl = ttlSeconds ?? this.defaultTtlSeconds;
+    await this.redis.set(redisKey, JSON.stringify(ref), 'EX', ttl);
   }
 }

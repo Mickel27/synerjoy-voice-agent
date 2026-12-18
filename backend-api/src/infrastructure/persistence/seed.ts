@@ -48,6 +48,14 @@ async function seed(): Promise<void> {
         settings: {
           law2300Enabled: true,
           defaultCountryPrefix: '+57',
+          defaultAgentType: 'intent',
+          inboundDids: {
+            ...(process.env.TWILIO_FROM_NUMBER
+              ? { [process.env.TWILIO_FROM_NUMBER]: { agentType: 'intent' } }
+              : {}),
+            '+576015550100': { agentType: 'intent' },
+            '+576015550200': { agentType: 'rag' },
+          },
         },
       })
       .onConflictDoUpdate({

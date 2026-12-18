@@ -30,7 +30,11 @@ describe('validateEnv', () => {
       LIVEKIT_API_KEY: '',
       LIVEKIT_API_SECRET: '',
       LIVEKIT_SIP_OUTBOUND_TRUNK_ID: '',
+      LIVEKIT_SIP_INBOUND_TRUNK_ID: '',
+      LIVEKIT_SIP_INBOUND_ROOM_PREFIX: 'inbound-',
       LIVEKIT_AGENT_NAME: 'synerjoy-cobranza-agent',
+      LIVEKIT_AGENT_NAME_RAG: 'synerjoy-voicebot-rag',
+      DEFAULT_INBOUND_TENANT_SLUG: 'synerjoy-demo',
     });
   });
 

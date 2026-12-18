@@ -129,14 +129,29 @@ export class LiveKitWebhookController {
     const roomName = event.room?.name;
     const participantMeta = parseCallMetadata(event.participant?.metadata);
     const roomMeta = parseCallMetadata(event.room?.metadata);
+    const roomRef =
+      roomName &&
+      (!participantMeta.callId || !participantMeta.tenantId) &&
+      (!roomMeta.callId || !roomMeta.tenantId) &&
+      this.callStateStore.getRoomReference
+        ? await this.callStateStore.getRoomReference(roomName)
+        : null;
+
     const meta: CallMetadataPayload = {
-      callId: participantMeta.callId ?? roomMeta.callId,
-      tenantId: participantMeta.tenantId ?? roomMeta.tenantId,
-      campaignId: participantMeta.campaignId ?? roomMeta.campaignId,
-      contactId: participantMeta.contactId ?? roomMeta.contactId,
-      leaseId: participantMeta.leaseId ?? roomMeta.leaseId,
+      callId: participantMeta.callId ?? roomMeta.callId ?? roomRef?.callId,
+      tenantId:
+        participantMeta.tenantId ?? roomMeta.tenantId ?? roomRef?.tenantId,
+      campaignId:
+        participantMeta.campaignId ??
+        roomMeta.campaignId ??
+        roomRef?.campaignId,
+      contactId:
+        participantMeta.contactId ?? roomMeta.contactId ?? roomRef?.contactId,
+      leaseId: participantMeta.leaseId ?? roomMeta.leaseId ?? roomRef?.leaseId,
       concurrencyResource:
-        participantMeta.concurrencyResource ?? roomMeta.concurrencyResource,
+        participantMeta.concurrencyResource ??
+        roomMeta.concurrencyResource ??
+        roomRef?.concurrencyResource,
     };
 
     if (eventName === 'participant_joined' && meta.tenantId && meta.callId) {
@@ -145,7 +160,9 @@ export class LiveKitWebhookController {
         meta.callId,
         'in_progress',
         { roomName },
+        { source: 'webhook', reason: 'participant_joined' },
       );
+      this.metricsService.recordCallStateTransition('in_progress', 'webhook');
     } else if (
       (eventName === 'participant_left' || eventName === 'room_finished') &&
       meta.tenantId &&
@@ -156,7 +173,9 @@ export class LiveKitWebhookController {
         meta.callId,
         'completed',
         { roomName },
+        { source: 'webhook', reason: eventName },
       );
+      this.metricsService.recordCallStateTransition('completed', 'webhook');
 
       const releaseResource =
         meta.concurrencyResource ??

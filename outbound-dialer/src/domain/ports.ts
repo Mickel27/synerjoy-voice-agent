@@ -27,6 +27,14 @@ export type CallLiveStatus =
   | 'deferred'
   | 'blocked';
 
+export interface CallStateTransition {
+  from: CallLiveStatus | null;
+  to: CallLiveStatus;
+  at: string;
+  source?: string;
+  reason?: string;
+}
+
 export interface ActiveCallState {
   callId: string;
   tenantId: string;
@@ -38,6 +46,17 @@ export interface ActiveCallState {
   roomName?: string;
   error?: string;
   metadata?: Record<string, string>;
+  transitions?: CallStateTransition[];
+}
+
+export interface RoomCallReference {
+  callId: string;
+  tenantId: string;
+  campaignId?: string;
+  contactId?: string;
+  leaseId?: string;
+  concurrencyResource?: string;
+  direction?: 'outbound' | 'inbound';
 }
 
 export interface ConcurrencyScope {
@@ -76,6 +95,11 @@ export interface CallStateStorePort {
     status: CallLiveStatus,
     patch?: Partial<Omit<ActiveCallState, 'callId' | 'tenantId' | 'status'>>,
   ): Promise<ActiveCallState | null>;
+  setRoomReference?(
+    roomName: string,
+    ref: RoomCallReference,
+    ttlSeconds?: number,
+  ): Promise<void>;
 }
 
 export interface OutboundCallRequest {

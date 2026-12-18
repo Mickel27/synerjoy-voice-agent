@@ -67,6 +67,7 @@ export class DispatchOutboundCallUseCase {
     }
 
     const callId = input.callId ?? randomUUID();
+    const nowIso = new Date().toISOString();
 
     await this.callStateStore.setState({
       callId,
@@ -75,8 +76,21 @@ export class DispatchOutboundCallUseCase {
       contactId: input.contactId,
       status: 'queued',
       attempt: 0,
-      updatedAt: new Date().toISOString(),
-      metadata: input.metadata,
+      updatedAt: nowIso,
+      metadata: {
+        ...(input.metadata ?? {}),
+        direction: 'outbound',
+        destinationE164: phone.toString(),
+      },
+      transitions: [
+        {
+          from: null,
+          to: 'queued',
+          at: nowIso,
+          source: 'dispatch',
+          reason: 'outbound_enqueued',
+        },
+      ],
     });
 
     const enqueued = await this.callQueue.enqueueOutboundCall({

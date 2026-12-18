@@ -1,5 +1,6 @@
 import { AuthorizeDialerCallUseCase } from '../../application/internal/authorize-dialer-call.use-case';
 import { RecordCallReportUseCase } from '../../application/internal/record-call-report.use-case';
+import { ResolveInboundCallUseCase } from '../../application/internal/resolve-inbound-call.use-case';
 import { InternalController } from './internal.controller';
 
 describe('InternalController', () => {
@@ -11,7 +12,15 @@ describe('InternalController', () => {
     execute: jest.fn(),
   } as unknown as RecordCallReportUseCase;
 
-  const controller = new InternalController(authorizeMock, reportMock);
+  const resolveInboundMock = {
+    execute: jest.fn(),
+  } as unknown as ResolveInboundCallUseCase;
+
+  const controller = new InternalController(
+    authorizeMock,
+    reportMock,
+    resolveInboundMock,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -53,6 +62,25 @@ describe('InternalController', () => {
     expect(res.recorded).toBe(true);
     expect(reportMock.execute).toHaveBeenCalledWith(
       expect.objectContaining({ callId: 'call-99', livekitRoomName: 'room-99' }),
+    );
+  });
+
+  it('delegates /internal/inbound/resolve to ResolveInboundCallUseCase', async () => {
+    (resolveInboundMock.execute as jest.Mock).mockResolvedValue({
+      accepted: true,
+      callId: 'inbound-1',
+      direction: 'inbound',
+    });
+
+    const res = await controller.resolveInbound({
+      roomName: 'inbound-_+573001234567_abc',
+      fromNumber: '+573001234567',
+      toNumber: '+576015550100',
+    });
+
+    expect(res.accepted).toBe(true);
+    expect(resolveInboundMock.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ roomName: 'inbound-_+573001234567_abc' }),
     );
   });
 });

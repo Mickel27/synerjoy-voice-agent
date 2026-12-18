@@ -17,6 +17,10 @@ export class MetricsService {
   private readonly outboundCallDispatchDurationSeconds: Histogram;
   private readonly concurrencyLimitRejectedTotal: Counter;
   private readonly livekitWebhooksReceivedTotal: Counter;
+  private readonly inboundCallsResolvedTotal: Counter;
+  private readonly callOutcomesTotal: Counter;
+  private readonly callRetriesTotal: Counter;
+  private readonly callStateTransitionsTotal: Counter;
 
   constructor(config?: ConfigService<EnvConfig, true>) {
     this.registry = new Registry();
@@ -72,6 +76,34 @@ export class MetricsService {
       labelNames: ['event', 'status'],
       registers: [this.registry],
     });
+
+    this.inboundCallsResolvedTotal = new Counter({
+      name: 'synerjoy_inbound_calls_resolved_total',
+      help: 'Total de resoluciones de llamadas entrantes (SIP Inbound)',
+      labelNames: ['agent_type', 'status'],
+      registers: [this.registry],
+    });
+
+    this.callOutcomesTotal = new Counter({
+      name: 'synerjoy_calls_outcomes_total',
+      help: 'Total de cierres de llamada por dirección, estado final y resultado AMD',
+      labelNames: ['direction', 'status', 'amd_result'],
+      registers: [this.registry],
+    });
+
+    this.callRetriesTotal = new Counter({
+      name: 'synerjoy_call_retries_total',
+      help: 'Total de decisiones de reintento por motivo y resultado (scheduled, deduplicated, skipped)',
+      labelNames: ['reason', 'outcome'],
+      registers: [this.registry],
+    });
+
+    this.callStateTransitionsTotal = new Counter({
+      name: 'synerjoy_call_state_transitions_total',
+      help: 'Total de transiciones de estado de llamada por origen y resultado',
+      labelNames: ['to_status', 'source'],
+      registers: [this.registry],
+    });
   }
 
   recordHttpRequest(
@@ -115,6 +147,36 @@ export class MetricsService {
 
   recordLiveKitWebhook(event: string, status: 'processed' | 'invalid'): void {
     this.livekitWebhooksReceivedTotal.inc({ event, status });
+  }
+
+  recordInboundCallResolved(
+    agentType: string,
+    status: 'accepted' | 'rejected_concurrency' | 'unknown_caller',
+  ): void {
+    this.inboundCallsResolvedTotal.inc({ agent_type: agentType, status });
+  }
+
+  recordCallOutcome(
+    direction: 'outbound' | 'inbound',
+    status: string,
+    amdResult: string,
+  ): void {
+    this.callOutcomesTotal.inc({
+      direction,
+      status,
+      amd_result: amdResult,
+    });
+  }
+
+  recordCallRetry(
+    reason: string,
+    outcome: 'scheduled' | 'deduplicated' | 'exhausted' | 'skipped',
+  ): void {
+    this.callRetriesTotal.inc({ reason, outcome });
+  }
+
+  recordCallStateTransition(toStatus: string, source: string): void {
+    this.callStateTransitionsTotal.inc({ to_status: toStatus, source });
   }
 
   async getMetrics(): Promise<string> {

@@ -141,8 +141,217 @@ async function main() {
   const finalState = await assertJson(
     `${BACKEND_URL}/calls/${TENANT_ID}/${dispatch.callId}/state`,
   );
-  console.log('5. Estado final verificado en Redis:', finalState.status);
-  console.log('E2E Sprint 3 smoke test COMPLETADO!');
+  console.log('5. Estado final outbound verificado en Redis:', finalState.status);
+
+  console.log('6. Validando flujo SIP Inbound via POST /internal/inbound/resolve...');
+  const inboundRoomName = `inbound-_+573001234567_${randomUUID().slice(0, 8)}`;
+  const inboundResolveBody = JSON.stringify({
+    roomName: inboundRoomName,
+    fromNumber: '+573001234567',
+    toNumber: '+576015550100',
+    livekitSipCallId: `SCL_SMOKE_${randomUUID().slice(0, 8)}`,
+    tenantId: TENANT_ID,
+    sipHeaders: {
+      'sip.h.X-Synerjoy-Tenant': TENANT_ID,
+      'sip.h.X-Agent-Type': 'intent',
+    },
+  });
+  const inboundRes = await assertJson(`${BACKEND_URL}/internal/inbound/resolve`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...sign(inboundResolveBody),
+    },
+    body: inboundResolveBody,
+  });
+  if (!inboundRes.accepted || !inboundRes.callId || inboundRes.direction !== 'inbound') {
+    throw new Error(`Unexpected inbound resolve response: ${JSON.stringify(inboundRes)}`);
+  }
+  console.log(
+    '   inbound resuelto callId:',
+    inboundRes.callId,
+    'agentType:',
+    inboundRes.agentType,
+    'callerIdentified:',
+    inboundRes.callerIdentified,
+    'leaseId:',
+    inboundRes.leaseId ?? 'n/a',
+  );
+
+  const inboundLiveState = await assertJson(
+    `${BACKEND_URL}/calls/${inboundRes.tenantId}/${inboundRes.callId}/state`,
+  );
+  console.log('   estado inbound en Redis:', inboundLiveState.status);
+
+  console.log('7. Cerrando llamada Inbound via POST /internal/calls/:callId/report...');
+  const inboundReportBody = JSON.stringify({
+    tenantId: inboundRes.tenantId,
+    campaignId: inboundRes.campaignId,
+    contactId: inboundRes.contactId,
+    agentType: inboundRes.agentType,
+    direction: 'inbound',
+    status: 'completed',
+    amdResult: 'human',
+    fromNumber: inboundRes.fromNumber,
+    toNumber: inboundRes.toNumber,
+    livekitRoomName: inboundRoomName,
+    dispositionCode: 'PROMESA_PAGO',
+    durationSeconds: 54,
+    leaseId: inboundRes.leaseId,
+    concurrencyResource: inboundRes.concurrencyResource,
+    sipHeaders: inboundRes.sipHeaders,
+    transcript: [
+      { role: 'assistant', text: 'Gracias por comunicarte con Synerjoy, habla Camila.' },
+      { role: 'user', text: 'Hola, llamo para acordar el pago de mi tarjeta, cédula 8912.' },
+    ],
+    negotiation: {
+      identityVerified: true,
+      summary: 'Llamada entrante resuelta y cerrada en smoke test E2E',
+    },
+  });
+  const inboundReportRes = await assertJson(
+    `${BACKEND_URL}/internal/calls/${inboundRes.callId}/report`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...sign(inboundReportBody),
+      },
+      body: inboundReportBody,
+    },
+  );
+  console.log('   reporte inbound resultado:', inboundReportRes);
+
+  const inboundFinalState = await assertJson(
+    `${BACKEND_URL}/calls/${inboundRes.tenantId}/${inboundRes.callId}/state`,
+  );
+  console.log('8. Estado final inbound verificado en Redis:', inboundFinalState.status);
+
+  console.log('9. Validando AMD buzón de voz -> reintento automático Ley 2300 + trazabilidad...');
+  const amdContactId = `contact-amd-${randomUUID().slice(0, 8)}`;
+  const amdDispatch = await assertJson(`${BACKEND_URL}/calls/outbound`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      tenantId: TENANT_ID,
+      campaignId: CAMPAIGN_ID,
+      contactId: amdContactId,
+      destinationE164: '+573001234567',
+      agentType: 'intent',
+      idempotencyKey: `smoke-amd-${randomUUID()}`,
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 1500));
+  const amdLiveState = await assertJson(
+    `${BACKEND_URL}/calls/${TENANT_ID}/${amdDispatch.callId}/state`,
+  );
+  const amdReportBody = JSON.stringify({
+    tenantId: TENANT_ID,
+    campaignId: CAMPAIGN_ID,
+    contactId: amdContactId,
+    agentType: 'intent',
+    direction: 'outbound',
+    status: 'voicemail',
+    amdResult: 'machine',
+    toNumber: '+573001234567',
+    livekitRoomName: amdLiveState.roomName ?? `smoke-amd-${amdDispatch.callId}`,
+    dispositionCode: 'BUZON_VOZ_AMD',
+    durationSeconds: 3,
+    leaseId: amdLiveState.metadata?.leaseId,
+    concurrencyResource: amdLiveState.metadata?.concurrencyResource,
+  });
+  const amdReportRes = await assertJson(
+    `${BACKEND_URL}/internal/calls/${amdDispatch.callId}/report`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': amdDispatch.callId,
+        ...sign(amdReportBody),
+      },
+      body: amdReportBody,
+    },
+  );
+  if (!amdReportRes.retryScheduled || amdReportRes.retryReason !== 'voicemail_amd' || !amdReportRes.retryCallId) {
+    throw new Error(`Expected AMD voicemail retry to be scheduled, got: ${JSON.stringify(amdReportRes)}`);
+  }
+  console.log(
+    '   AMD retry programado:',
+    amdReportRes.retryJobId,
+    'retryCallId:',
+    amdReportRes.retryCallId,
+    'nextRetryAt:',
+    amdReportRes.nextRetryAt,
+  );
+
+  const amdTrace = await assertJson(
+    `${BACKEND_URL}/calls/${TENANT_ID}/${amdDispatch.callId}/trace`,
+  );
+  if (amdTrace.liveState?.status !== 'voicemail') {
+    throw new Error(`Expected trace status=voicemail, got: ${JSON.stringify(amdTrace.liveState)}`);
+  }
+  const retryState = await assertJson(
+    `${BACKEND_URL}/calls/${TENANT_ID}/${amdReportRes.retryCallId}/state`,
+  );
+  if (retryState.status !== 'queued' || retryState.metadata?.retryOfCallId !== amdDispatch.callId) {
+    throw new Error(`Unexpected retry Redis state: ${JSON.stringify(retryState)}`);
+  }
+  console.log(
+    '   Trazabilidad verificada: transiciones=',
+    (amdTrace.liveState?.transitions ?? []).map((t) => `${t.from ?? 'init'}->${t.to}`).join(' | '),
+  );
+
+  console.log('10. Validando que fallo SIP permanente (404 Not Found) NO programe reintento...');
+  const permFailCallId = randomUUID();
+  const permFailBody = JSON.stringify({
+    tenantId: TENANT_ID,
+    campaignId: CAMPAIGN_ID,
+    contactId: `contact-404-${randomUUID().slice(0, 8)}`,
+    agentType: 'intent',
+    direction: 'outbound',
+    status: 'failed',
+    amdResult: 'unknown',
+    sipHangupCause: '404 Not Found',
+    toNumber: '+573001234567',
+    livekitRoomName: `smoke-404-${permFailCallId}`,
+    dispositionCode: 'FALLO_SIP_PERMANENTE',
+    durationSeconds: 0,
+  });
+  const permFailRes = await assertJson(
+    `${BACKEND_URL}/internal/calls/${permFailCallId}/report`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': permFailCallId,
+        ...sign(permFailBody),
+      },
+      body: permFailBody,
+    },
+  );
+  if (permFailRes.retryScheduled || permFailRes.retryReason !== 'permanent_sip_failure') {
+    throw new Error(`Expected permanent_sip_failure without retry, got: ${JSON.stringify(permFailRes)}`);
+  }
+  console.log('   Fallo SIP 404 bloqueado para reintento:', permFailRes.retryReason);
+
+  console.log('11. Verificando métricas Prometheus de outcomes, reintentos y transiciones...');
+  const metricsRes = await fetch(`${BACKEND_URL}/metrics`);
+  if (!metricsRes.ok) {
+    throw new Error(`HTTP ${metricsRes.status} fetching /metrics`);
+  }
+  const metricsText = await metricsRes.text();
+  for (const metricName of [
+    'synerjoy_calls_outcomes_total',
+    'synerjoy_call_retries_total',
+    'synerjoy_call_state_transitions_total',
+    'synerjoy_inbound_calls_resolved_total',
+  ]) {
+    if (!metricsText.includes(metricName)) {
+      throw new Error(`Missing Prometheus metric: ${metricName}`);
+    }
+  }
+  console.log('   Métricas Prometheus OK!');
+  console.log('E2E Sprint 3 smoke test (Outbound + Inbound + AMD/Reintentos + Trazabilidad) COMPLETADO!');
 }
 
 main().catch((err) => {

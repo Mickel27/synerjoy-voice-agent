@@ -1,5 +1,5 @@
+import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { getNextLaw2300WindowStart } from '../../domain/compliance/law2300.policy';
 import { CallQueuePort } from '../../domain/ports/call-queue.port';
 import {
   AmdResult,
@@ -14,6 +14,11 @@ import {
   CallStateStorePort,
 } from '../../domain/ports/call-state-store.port';
 import { ConcurrencyLimiterPort } from '../../domain/ports/concurrency-limiter.port';
+import {
+  RetrySkipReason,
+  RetryTrigger,
+  evaluateCallRetryPolicy,
+} from '../../domain/telephony/call-retry.policy';
 
 export interface RecordCallReportInput {
   callId: string;
@@ -37,6 +42,7 @@ export interface RecordCallReportInput {
   leaseId?: string;
   concurrencyResource?: string;
   transcript?: Array<Record<string, unknown>>;
+  sipHeaders?: Record<string, string>;
   negotiation?: NegotiationReportData;
   paymentAgreement?: PaymentAgreementReportData;
   tokenUsage?: TokenUsageReportItem[];
@@ -55,8 +61,23 @@ export interface RecordCallReportOutput {
   tokenUsageCount: number;
   leaseReleased: boolean;
   retryScheduled: boolean;
+  retryReason?: RetryTrigger | RetrySkipReason;
+  retryCallId?: string;
   retryJobId?: string;
   nextRetryAt?: string;
+}
+
+export interface RecordCallReportMetrics {
+  recordCallOutcome(
+    direction: 'outbound' | 'inbound',
+    status: string,
+    amdResult: string,
+  ): void;
+  recordCallRetry(
+    reason: string,
+    outcome: 'scheduled' | 'deduplicated' | 'exhausted' | 'skipped',
+  ): void;
+  recordCallStateTransition(toStatus: string, source: string): void;
 }
 
 function mapToLiveStatus(
@@ -72,19 +93,9 @@ function mapToLiveStatus(
   return 'completed';
 }
 
-function isRetryableOutcome(
-  status: PersistedCallStatus,
-  amdResult: AmdResult,
-): boolean {
-  return (
-    amdResult === 'machine' ||
-    status === 'voicemail' ||
-    status === 'no_answer' ||
-    status === 'busy'
-  );
-}
-
 export class RecordCallReportUseCase {
+  private readonly logger = new Logger(RecordCallReportUseCase.name);
+
   constructor(
     private readonly repository: CallReportRepositoryPort,
     private readonly callStateStore: CallStateStorePort,
@@ -92,11 +103,14 @@ export class RecordCallReportUseCase {
     private readonly callQueue: CallQueuePort,
     private readonly retryDelayMs: number,
     private readonly nowProvider: () => Date = () => new Date(),
+    private readonly metrics?: RecordCallReportMetrics,
   ) {}
 
   async execute(input: RecordCallReportInput): Promise<RecordCallReportOutput> {
     const amdResult: AmdResult = input.amdResult ?? 'unknown';
     const liveStatus = mapToLiveStatus(input.status, amdResult);
+    const effectivePersistedStatus: PersistedCallStatus =
+      amdResult === 'machine' ? 'voicemail' : input.status;
 
     // 1. Liberar slot de concurrencia en Redis de inmediato
     let leaseReleased = false;
@@ -117,33 +131,72 @@ export class RecordCallReportUseCase {
       );
     }
 
-    // 2. Actualizar estado en vivo en Redis
+    const direction =
+      input.direction ??
+      (existingState?.metadata?.direction === 'inbound'
+        ? 'inbound'
+        : 'outbound');
+
+    const resolvedFromNumber =
+      input.fromNumber ??
+      existingState?.metadata?.fromNumber ??
+      (direction === 'inbound' ? 'unknown' : 'synerjoy-sip');
+
+    const destinationE164 =
+      input.toNumber ??
+      existingState?.metadata?.toNumber ??
+      existingState?.metadata?.destinationE164 ??
+      (direction === 'inbound' ? 'synerjoy-inbound' : '+570000000000');
+
+    const resolvedCampaignId = input.campaignId ?? existingState?.campaignId;
+    const resolvedContactId = input.contactId ?? existingState?.contactId;
+
+    // 2. Actualizar estado en vivo en Redis (con protección de máquina de estados)
+    const reportStateMeta: Record<string, string> = {
+      amdResult,
+      ...(input.sipHangupCause ? { sipHangupCause: input.sipHangupCause } : {}),
+      ...(input.dispositionCode
+        ? { dispositionCode: input.dispositionCode }
+        : {}),
+      ...(input.livekitSipCallId
+        ? { livekitSipCallId: input.livekitSipCallId }
+        : {}),
+    };
+
     await this.callStateStore.updateStatus(
       input.tenantId,
       input.callId,
       liveStatus,
       {
         roomName: input.livekitRoomName,
+        metadata: reportStateMeta,
+      },
+      {
+        source: 'voicebot_report',
+        reason:
+          input.sipHangupCause ??
+          input.dispositionCode ??
+          (amdResult === 'machine' ? 'amd_voicemail' : liveStatus),
       },
     );
-
-    const destinationE164 =
-      input.toNumber ?? existingState?.metadata?.destinationE164 ?? '+570000000000';
+    this.metrics?.recordCallStateTransition(liveStatus, 'voicebot_report');
+    this.metrics?.recordCallOutcome(direction, liveStatus, amdResult);
 
     // 3. Persistir transaccionalmente en PostgreSQL con RLS (CDR, negociación, acuerdo, tokens, auditoría)
     const persisted = await this.repository.persistCallReport({
       callId: input.callId,
       tenantId: input.tenantId,
-      campaignId: input.campaignId ?? existingState?.campaignId,
-      contactId: input.contactId ?? existingState?.contactId,
+      campaignId: resolvedCampaignId,
+      contactId: resolvedContactId,
       agentId: input.agentId,
       agentType: input.agentType,
-      direction: input.direction ?? 'outbound',
-      status: amdResult === 'machine' ? 'voicemail' : input.status,
-      fromNumber: input.fromNumber ?? 'synerjoy-sip',
+      direction,
+      status: effectivePersistedStatus,
+      fromNumber: resolvedFromNumber,
       toNumber: destinationE164,
       livekitRoomName: input.livekitRoomName,
-      livekitSipCallId: input.livekitSipCallId,
+      livekitSipCallId:
+        input.livekitSipCallId ?? existingState?.metadata?.livekitSipCallId,
       sipHangupCause: input.sipHangupCause,
       amdResult,
       dispositionCode:
@@ -153,6 +206,7 @@ export class RecordCallReportUseCase {
       billableSeconds: input.billableSeconds,
       estimatedCostUsd: input.estimatedCostUsd,
       transcript: input.transcript ?? [],
+      sipHeaders: input.sipHeaders,
       negotiation: input.negotiation,
       paymentAgreement: input.paymentAgreement,
       tokenUsage: input.tokenUsage ?? [],
@@ -161,34 +215,36 @@ export class RecordCallReportUseCase {
       endedAt: input.endedAt ? new Date(input.endedAt) : this.nowProvider(),
     });
 
-    // 4. Reintento controlado por AMD / no_answer / busy dentro de la siguiente ventana legal Ley 2300
+    // 4. Evaluar motor puro de reglas de reintento (AMD, busy 486, no_answer 480, SIP 5xx, backoff exponencial + Ley 2300)
+    const attemptsCount =
+      persisted.contactAttemptsCount ?? Math.max(1, existingState?.attempt ?? 1);
+    const maxAttempts = persisted.maxAttemptsPerContact ?? 3;
+    const now = this.nowProvider();
+
+    const retryDecision = evaluateCallRetryPolicy({
+      direction,
+      status: effectivePersistedStatus,
+      amdResult,
+      sipHangupCause: input.sipHangupCause,
+      contactIsDnc: persisted.contactIsDnc,
+      destinationE164,
+      attemptsCount,
+      maxAttempts,
+      baseRetryDelayMs: this.retryDelayMs,
+      enforceLaw2300: persisted.enforceLaw2300,
+      now,
+    });
+
     let retryScheduled = false;
+    let retryCallId: string | undefined;
     let retryJobId: string | undefined;
     let nextRetryAtIso: string | undefined;
 
-    const shouldConsiderRetry =
-      (input.direction ?? 'outbound') === 'outbound' &&
-      isRetryableOutcome(input.status, amdResult) &&
-      !persisted.contactIsDnc &&
-      destinationE164.startsWith('+57') &&
-      destinationE164 !== '+570000000000';
-
-    const attemptsCount =
-      persisted.contactAttemptsCount ?? (existingState?.attempt ?? 1);
-    const maxAttempts = persisted.maxAttemptsPerContact ?? 3;
-
-    if (shouldConsiderRetry && attemptsCount < maxAttempts) {
-      const now = this.nowProvider();
-      const rawRetryTime = new Date(now.getTime() + this.retryDelayMs);
-      const nextLegalTime =
-        persisted.enforceLaw2300 === false
-          ? rawRetryTime
-          : getNextLaw2300WindowStart(rawRetryTime);
-
-      const delayMs = Math.max(1_000, nextLegalTime.getTime() - now.getTime());
+    if (retryDecision.shouldRetry && retryDecision.nextRetryAt && retryDecision.delayMs) {
       const nextCallId = randomUUID();
-      const campaignId = input.campaignId ?? existingState?.campaignId ?? 'default';
-      const contactId = input.contactId ?? existingState?.contactId ?? 'unknown';
+      const campaignId = resolvedCampaignId ?? 'default';
+      const contactId = resolvedContactId ?? 'unknown';
+      const nextAttempt = retryDecision.nextAttempt ?? attemptsCount + 1;
 
       const enqueued = await this.callQueue.enqueueOutboundCall(
         {
@@ -198,23 +254,119 @@ export class RecordCallReportUseCase {
           contactId,
           destinationE164,
           agentType: input.agentType,
-          attempt: attemptsCount,
+          attempt: nextAttempt,
           metadata: {
             ...(existingState?.metadata ?? {}),
             retryOfCallId: input.callId,
-            retryReason: amdResult === 'machine' ? 'voicemail_amd' : input.status,
+            retryReason: retryDecision.reason,
+            retryAttempt: String(nextAttempt),
+            retryScheduledAt: now.toISOString(),
+            nextRetryAt: retryDecision.nextRetryAt.toISOString(),
           },
         },
         {
-          delayMs,
-          jobId: `retry-${input.tenantId}-${contactId}-attempt-${attemptsCount + 1}`,
+          delayMs: retryDecision.delayMs,
+          jobId: `retry-${input.tenantId}-${contactId}-attempt-${nextAttempt}`,
         },
       );
 
       retryScheduled = !enqueued.deduplicated;
+      retryCallId = retryScheduled ? nextCallId : undefined;
       retryJobId = enqueued.jobId;
-      nextRetryAtIso = nextLegalTime.toISOString();
+      nextRetryAtIso = retryDecision.nextRetryAt.toISOString();
+
+      this.metrics?.recordCallRetry(
+        retryDecision.reason,
+        retryScheduled ? 'scheduled' : 'deduplicated',
+      );
+
+      // Sembrar estado en Redis del reintento para trazabilidad inmediata de la cadena
+      if (retryScheduled) {
+        await this.callStateStore.setState({
+          callId: nextCallId,
+          tenantId: input.tenantId,
+          campaignId,
+          contactId,
+          status: 'queued',
+          attempt: nextAttempt,
+          updatedAt: now.toISOString(),
+          metadata: {
+            ...(existingState?.metadata ?? {}),
+            direction: 'outbound',
+            destinationE164,
+            retryOfCallId: input.callId,
+            retryReason: retryDecision.reason,
+            nextRetryAt: nextRetryAtIso,
+          },
+          transitions: [
+            {
+              from: null,
+              to: 'queued',
+              at: now.toISOString(),
+              source: 'retry_scheduler',
+              reason: `${retryDecision.reason}:attempt_${nextAttempt}`,
+            },
+          ],
+        });
+      }
+
+      // Enriquecer el estado Redis de la llamada original con el vínculo al reintento
+      await this.callStateStore.updateStatus(
+        input.tenantId,
+        input.callId,
+        liveStatus,
+        {
+          metadata: {
+            retryScheduled: String(retryScheduled),
+            retryReason: retryDecision.reason,
+            retryJobId: enqueued.jobId,
+            nextRetryAt: nextRetryAtIso,
+            ...(retryCallId ? { nextRetryCallId: retryCallId } : {}),
+          },
+        },
+        {
+          source: 'retry_scheduler',
+          reason: retryDecision.reason,
+        },
+      );
+
+      // Persistir next_retry_at en contacts (PostgreSQL con RLS)
+      if (
+        persisted.persisted &&
+        resolvedContactId &&
+        this.repository.updateContactNextRetryAt
+      ) {
+        await this.repository.updateContactNextRetryAt(
+          input.tenantId,
+          resolvedContactId,
+          retryDecision.nextRetryAt,
+        );
+      }
+    } else {
+      const metricOutcome =
+        retryDecision.reason === 'max_attempts_reached'
+          ? 'exhausted'
+          : 'skipped';
+      this.metrics?.recordCallRetry(retryDecision.reason, metricOutcome);
+
+      // Limpiar next_retry_at si la llamada cerró definitivamente o agotó intentos
+      if (
+        persisted.persisted &&
+        resolvedContactId &&
+        direction === 'outbound' &&
+        this.repository.updateContactNextRetryAt
+      ) {
+        await this.repository.updateContactNextRetryAt(
+          input.tenantId,
+          resolvedContactId,
+          null,
+        );
+      }
     }
+
+    this.logger.log(
+      `Call report recorded callId=${input.callId} tenant=${input.tenantId} direction=${direction} status=${liveStatus} amd=${amdResult} sipCause=${input.sipHangupCause ?? 'none'} durationSec=${input.durationSeconds} leaseReleased=${leaseReleased} persisted=${persisted.persisted} cdrId=${persisted.cdrCallId ?? 'n/a'} auditId=${persisted.auditLogId ?? 'n/a'} retryScheduled=${retryScheduled} retryReason=${retryDecision.reason} nextRetryAt=${nextRetryAtIso ?? 'none'}`,
+    );
 
     return {
       recorded: true,
@@ -226,6 +378,8 @@ export class RecordCallReportUseCase {
       tokenUsageCount: persisted.tokenUsageCount,
       leaseReleased,
       retryScheduled,
+      retryReason: retryDecision.reason,
+      retryCallId,
       retryJobId,
       nextRetryAt: nextRetryAtIso,
     };

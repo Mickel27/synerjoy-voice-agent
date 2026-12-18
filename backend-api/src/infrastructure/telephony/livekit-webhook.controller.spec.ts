@@ -18,12 +18,15 @@ describe('LiveKitWebhookController', () => {
     receive: jest.fn(),
   };
 
+  const getRoomReferenceMock = jest.fn();
   const callStateStoreMock: jest.Mocked<CallStateStorePort> = {
     setState: jest.fn(),
     getState: jest.fn(),
     updateStatus: jest.fn(),
     deleteState: jest.fn(),
     acquireIdempotencyKey: jest.fn(),
+    setRoomReference: jest.fn(),
+    getRoomReference: getRoomReferenceMock,
   };
 
   const concurrencyLimiterMock: jest.Mocked<ConcurrencyLimiterPort> = {
@@ -101,6 +104,7 @@ describe('LiveKitWebhookController', () => {
       'call-1',
       'in_progress',
       { roomName: 'synerjoy-room-1' },
+      { source: 'webhook', reason: 'participant_joined' },
     );
   });
 
@@ -130,6 +134,7 @@ describe('LiveKitWebhookController', () => {
       'call-1',
       'completed',
       { roomName: 'synerjoy-room-1' },
+      { source: 'webhook', reason: 'participant_left' },
     );
     expect(concurrencyLimiterMock.release).toHaveBeenCalledWith(
       { tenantId: 'tenant-1', resource: 'campaign:camp-1:calls' },
@@ -145,6 +150,44 @@ describe('LiveKitWebhookController', () => {
         endedReason: 'participant_left',
       },
       { jobId: 'postcall:tenant-1:call-1' },
+    );
+  });
+
+  it('resolves inbound call metadata via room reference when webhook lacks participant metadata', async () => {
+    getRoomReferenceMock.mockResolvedValue({
+      callId: 'inbound-call-1',
+      tenantId: 'tenant-1',
+      campaignId: 'camp-1',
+      contactId: 'contact-1',
+      leaseId: 'lease-inbound-99',
+      concurrencyResource: 'pool:shared:calls',
+      direction: 'inbound',
+    });
+
+    receiverMock.receive.mockResolvedValue({
+      event: 'room_finished',
+      room: { name: 'inbound-_+573001234567_abc123' },
+    } as unknown as WebhookEvent);
+
+    const res = await controller.handleWebhook(
+      buildReq('{"event":"room_finished"}'),
+      'Bearer valid',
+    );
+
+    expect(res).toEqual({ received: true, event: 'room_finished' });
+    expect(callStateStoreMock.getRoomReference).toHaveBeenCalledWith(
+      'inbound-_+573001234567_abc123',
+    );
+    expect(callStateStoreMock.updateStatus).toHaveBeenCalledWith(
+      'tenant-1',
+      'inbound-call-1',
+      'completed',
+      { roomName: 'inbound-_+573001234567_abc123' },
+      { source: 'webhook', reason: 'room_finished' },
+    );
+    expect(concurrencyLimiterMock.release).toHaveBeenCalledWith(
+      { tenantId: 'tenant-1', resource: 'pool:shared:calls' },
+      'lease-inbound-99',
     );
   });
 });

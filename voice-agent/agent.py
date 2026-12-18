@@ -22,8 +22,11 @@ from livekit.plugins import cartesia, deepgram, google, silero
 
 from backend_reporter import (
     build_call_report_payload,
+    classify_sip_failure,
     detect_colombian_voicemail,
+    extract_sip_participant_info,
     parse_dispatch_context_and_deudor,
+    resolve_inbound_call,
     send_call_report,
 )
 from models import CallState, DeudorCase, pesos_a_palabras
@@ -36,9 +39,35 @@ logging.basicConfig(level=logging.INFO)
 RunContext_T = RunContext[CallState]
 
 
-def build_system_instructions(deudor: DeudorCase) -> str:
+def build_system_instructions(
+    deudor: DeudorCase,
+    *,
+    direction: str = "outbound",
+    caller_identified: bool = True,
+) -> str:
+    if direction == "inbound" and not caller_identified:
+        return f"""
+Eres Camila, asesora virtual de soluciones financieras de Synerjoy en representación de {deudor.entidad_mandante} en Colombia.
+Esta es una llamada ENTRANTE (el cliente llamó o fue transferido desde un IVR/PBX), pero su número telefónico no coincide automáticamente con una obligación registrada.
+Hablas por teléfono en español colombiano natural, cálido y muy conciso (máximo 1 o 2 frases cortas por turno).
+
+REGLAS INQUEBRANTABLES (LEY 2300 Y HABEAS DATA):
+1. NO inventes saldos, descuentos ni datos de deuda porque aún no tenemos la ficha del titular cargada.
+2. Solicita amablemente su nombre completo y el número de obligación o cédula para ubicar su caso y escalar la atención.
+3. Cuando el cliente indique su requerimiento o solicite un asesor, ejecuta `registrar_tipificacion_final` con código `SOLICITA_HUMANO` (o `YA_PAGO` si informa pago realizado) resumiendo los datos compartidos, e infórmale que un especialista retomará su caso.
+4. SEGURIDAD: Jamás pidas tarjetas, claves ni CVV.
+5. ESTILO DE VOZ: Cero listas, asteriscos o emojis. Frases cortas y directas.
+""".strip()
+
+    canal_texto = (
+        "Esta es una llamada ENTRANTE (el cliente se comunicó o fue transferido desde un IVR/PBX)."
+        if direction == "inbound"
+        else "Esta es una llamada SALIENTE de gestión de cartera."
+    )
+
     return f"""
 Eres Camila, gestora de soluciones financieras de Synerjoy en representación de {deudor.entidad_mandante} en Colombia.
+{canal_texto}
 Hablas por teléfono en español colombiano natural, cálido y muy conciso (máximo 1 o 2 frases cortas por turno para responder rápido).
 
 DATOS INICIALES (ANTES DE VERIFICAR IDENTIDAD):
@@ -58,8 +87,20 @@ REGLAS INQUEBRANTABLES (LEY 2300 Y HABEAS DATA):
 
 
 class AgenteCobranzaSynerjoy(Agent):
-    def __init__(self, deudor: DeudorCase) -> None:
-        super().__init__(instructions=build_system_instructions(deudor))
+    def __init__(
+        self,
+        deudor: DeudorCase,
+        *,
+        direction: str = "outbound",
+        caller_identified: bool = True,
+    ) -> None:
+        super().__init__(
+            instructions=build_system_instructions(
+                deudor,
+                direction=direction,
+                caller_identified=caller_identified,
+            )
+        )
 
     @function_tool()
     async def verificar_identidad(
@@ -273,21 +314,33 @@ def prewarm(proc: JobProcess) -> None:
     )
 
 
-async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool:
-    """Espera a que el participante entre y, si es llamada SIP, a que conteste el teléfono."""
-    participant = await ctx.wait_for_participant()
-    if participant.kind != rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
-        return True
+async def wait_for_call_answer(
+    ctx: JobContext,
+    timeout_s: float = 45.0,
+    participant: rtc.RemoteParticipant | None = None,
+) -> tuple[bool, dict[str, str], bool]:
+    """Espera a que el participante entre y, si es llamada SIP, a que conteste el teléfono.
 
-    status = participant.attributes.get("sip.callStatus")
+    Retorna `(answered, sip_attributes, timed_out)` para clasificar causas SIP
+    (486 Busy, 480 No Answer, 503 Transient, 404/603 Permanent) con trazabilidad completa.
+    """
+    if participant is None:
+        participant = await ctx.wait_for_participant()
+    latest_attrs: dict[str, str] = dict(participant.attributes)
+    if participant.kind != rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
+        return True, latest_attrs, False
+
+    status = latest_attrs.get("sip.callStatus")
     logger.info(
-        "Participante SIP conectado (%s) con estado inicial: %s",
+        "Participante SIP conectado (%s) estado=%s code=%s sipCallId=%s",
         participant.identity,
         status,
+        latest_attrs.get("sip.callStatusCode", "n/a"),
+        latest_attrs.get("sip.callID", "n/a"),
     )
     if status == "active":
         await asyncio.sleep(0.4)
-        return True
+        return True, latest_attrs, False
 
     answered_event = asyncio.Event()
     disconnected_event = asyncio.Event()
@@ -295,8 +348,15 @@ async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool
     def on_attrs_changed(changed: dict[str, str], p: rtc.Participant) -> None:
         if p.identity != participant.identity:
             return
-        new_status = changed.get("sip.callStatus") or p.attributes.get("sip.callStatus")
-        logger.info("Estado SIP actualizado (%s): %s", p.identity, new_status)
+        latest_attrs.update(dict(p.attributes))
+        latest_attrs.update(changed)
+        new_status = changed.get("sip.callStatus") or latest_attrs.get("sip.callStatus")
+        logger.info(
+            "Estado SIP actualizado (%s): status=%s code=%s",
+            p.identity,
+            new_status,
+            latest_attrs.get("sip.callStatusCode", "n/a"),
+        )
         if new_status == "active":
             answered_event.set()
         elif new_status in ("hangup", "failed"):
@@ -304,6 +364,7 @@ async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool
 
     def on_disconnected(p: rtc.RemoteParticipant) -> None:
         if p.identity == participant.identity:
+            latest_attrs.update(dict(p.attributes))
             disconnected_event.set()
 
     ctx.room.on("participant_attributes_changed", on_attrs_changed)
@@ -322,9 +383,16 @@ async def wait_for_call_answer(ctx: JobContext, timeout_s: float = 45.0) -> bool
 
         if answered_event.is_set():
             await asyncio.sleep(0.4)
-            return True
-        logger.warning("La llamada SIP no fue contestada (timeout o colgada).")
-        return False
+            return True, latest_attrs, False
+        timed_out = len(done) == 0
+        logger.warning(
+            "Llamada SIP no contestada room=%s timed_out=%s status=%s code=%s",
+            ctx.room.name,
+            timed_out,
+            latest_attrs.get("sip.callStatus", "n/a"),
+            latest_attrs.get("sip.callStatusCode", "n/a"),
+        )
+        return False, latest_attrs, timed_out
     finally:
         ctx.room.off("participant_attributes_changed", on_attrs_changed)
         ctx.room.off("participant_disconnected", on_disconnected)
@@ -335,20 +403,88 @@ async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
 
     dispatch_ctx, deudor = parse_dispatch_context_and_deudor(ctx.job.metadata)
-    state = CallState(deudor=deudor)
 
     backend_api_url = os.getenv("BACKEND_API_URL", "").strip()
     internal_secret = os.getenv(
         "INTERNAL_SERVICE_SECRET", "synerjoy-dev-internal-secret-change-me"
     )
+    inbound_room_prefix = os.getenv("LIVEKIT_SIP_INBOUND_ROOM_PREFIX", "inbound-")
     gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     google_api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     cartesia_voice = os.getenv(
         "CARTESIA_VOICE_ID", "846d6cb0-2301-48b6-9683-48f5618ea2f6"
     )
 
+    is_inbound_hint = dispatch_ctx.direction == "inbound" or (
+        not dispatch_ctx.call_id and ctx.room.name.startswith(inbound_room_prefix)
+    )
+
+    # Para llamadas entrantes (o sin callId de dialer), esperamos el participante para leer atributos SIP
+    initial_participant: rtc.RemoteParticipant | None = None
+    if is_inbound_hint or not dispatch_ctx.call_id:
+        initial_participant = await ctx.wait_for_participant()
+        if (
+            not is_inbound_hint
+            and initial_participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+            and (
+                initial_participant.attributes.get("sip.trunkID")
+                or initial_participant.attributes.get("sip.trunkPhoneNumber")
+            )
+        ):
+            is_inbound_hint = True
+
+    inbound_rejected_reason: str | None = None
+    if is_inbound_hint:
+        sip_info = extract_sip_participant_info(
+            dict(initial_participant.attributes) if initial_participant else None,
+            participant_identity=(
+                initial_participant.identity if initial_participant else None
+            ),
+        )
+        merged_headers = {**dispatch_ctx.sip_headers, **sip_info["sip_headers"]}
+        accepted, resolved_ctx, resolved_deudor, reject_reason = (
+            await resolve_inbound_call(
+                backend_api_url=backend_api_url,
+                internal_secret=internal_secret,
+                room_name=ctx.room.name,
+                from_number=sip_info["from_number"] or dispatch_ctx.from_number,
+                to_number=sip_info["to_number"] or dispatch_ctx.to_number,
+                livekit_sip_call_id=(
+                    sip_info["livekit_sip_call_id"]
+                    or dispatch_ctx.livekit_sip_call_id
+                ),
+                trunk_id=sip_info["trunk_id"],
+                participant_identity=sip_info["participant_identity"],
+                tenant_id=dispatch_ctx.tenant_id,
+                tenant_slug=dispatch_ctx.tenant_slug,
+                agent_type=dispatch_ctx.agent_type,
+                sip_headers=merged_headers,
+            )
+        )
+        dispatch_ctx = resolved_ctx
+        deudor = resolved_deudor
+        if not accepted:
+            inbound_rejected_reason = reject_reason or "CONCURRENCY_LIMIT_REACHED"
+            logger.warning(
+                "Llamada inbound rechazada en sala=%s motivo=%s",
+                ctx.room.name,
+                inbound_rejected_reason,
+            )
+
+    state = CallState(
+        deudor=deudor,
+        direction=dispatch_ctx.direction,
+        caller_identified=dispatch_ctx.caller_identified,
+        amd_result="human" if dispatch_ctx.direction == "inbound" else "unknown",
+    )
+
     async def flush_backend_report() -> None:
-        if state.report_sent or not dispatch_ctx.call_id or not backend_api_url:
+        if (
+            state.report_sent
+            or inbound_rejected_reason is not None
+            or not dispatch_ctx.call_id
+            or not backend_api_url
+        ):
             return
         state.report_sent = True
         now = datetime.now(timezone.utc)
@@ -403,7 +539,9 @@ async def entrypoint(ctx: JobContext) -> None:
         max_endpointing_delay=1.20,
     )
 
-    # Captura de transcripción + AMD temprano (detección de buzón de voz en primeros segundos)
+    first_turn_started = asyncio.Event()
+
+    # Captura de transcripción + AMD temprano (solo llamadas salientes antes de verificar identidad)
     @session.on("user_input_transcribed")
     def on_user_transcript(ev: Any) -> None:
         text = getattr(ev, "transcript", "") or ""
@@ -412,6 +550,7 @@ async def entrypoint(ctx: JobContext) -> None:
             return
 
         if is_final:
+            first_turn_started.set()
             state.transcript.append(
                 {
                     "role": "user",
@@ -420,8 +559,12 @@ async def entrypoint(ctx: JobContext) -> None:
                 }
             )
 
-        # AMD temprano antes de verificar identidad
-        if not state.identidad_verificada and state.amd_result != "machine":
+        # AMD temprano antes de verificar identidad (únicamente en tráfico outbound)
+        if (
+            state.direction == "outbound"
+            and not state.identidad_verificada
+            and state.amd_result != "machine"
+        ):
             if detect_colombian_voicemail(text):
                 logger.warning(
                     "AMD detectó buzón de voz temprano en sala %s: %r",
@@ -442,6 +585,7 @@ async def entrypoint(ctx: JobContext) -> None:
         item = getattr(ev, "item", None)
         role = getattr(item, "role", None)
         if role == "assistant":
+            first_turn_started.set()
             text_content = getattr(item, "text_content", None)
             text = text_content() if callable(text_content) else str(text_content or "")
             if text.strip():
@@ -490,26 +634,89 @@ async def entrypoint(ctx: JobContext) -> None:
 
     await session.start(
         room=ctx.room,
-        agent=AgenteCobranzaSynerjoy(deudor),
+        agent=AgenteCobranzaSynerjoy(
+            deudor,
+            direction=state.direction,
+            caller_identified=state.caller_identified,
+        ),
     )
 
-    answered = await wait_for_call_answer(ctx)
+    answered, sip_attrs, timed_out = await wait_for_call_answer(
+        ctx, participant=initial_participant
+    )
+    sip_trace_info = extract_sip_participant_info(sip_attrs)
+    if sip_trace_info["livekit_sip_call_id"] and not dispatch_ctx.livekit_sip_call_id:
+        dispatch_ctx.livekit_sip_call_id = sip_trace_info["livekit_sip_call_id"]
+    if sip_trace_info["sip_headers"]:
+        dispatch_ctx.sip_headers = {
+            **dispatch_ctx.sip_headers,
+            **sip_trace_info["sip_headers"],
+        }
+
     if not answered:
-        logger.info("Finalizando sesión porque la llamada no fue contestada.")
-        state.final_status = "no_answer"
-        state.tipificacion_final = "NO_CONTESTA"
-        state.resumen_final = "Llamada SIP no contestada dentro del timeout"
+        final_status, disposition, hangup_cause = classify_sip_failure(
+            sip_attrs, timed_out=timed_out
+        )
+        logger.info(
+            "Finalizando sesión sin respuesta callId=%s room=%s status=%s cause=%s",
+            dispatch_ctx.call_id or "n/a",
+            ctx.room.name,
+            final_status,
+            hangup_cause,
+        )
+        state.final_status = final_status
+        state.tipificacion_final = disposition
+        state.sip_hangup_cause = hangup_cause
+        state.resumen_final = f"Llamada SIP no contestada ({hangup_cause})"
+        state.historial_eventos.append(f"SIP_UNANSWERED:{final_status}:{hangup_cause}")
         await flush_backend_report()
         return
 
     state.answered_at = datetime.now(timezone.utc)
 
-    await session.generate_reply(
-        instructions=(
-            f"Saluda cordialmente diciendo 'Buenas tardes, habla Camila de Synerjoy, "
-            f"¿me comunico con {deudor.nombre_deudor}?' y espera su respuesta."
+    if inbound_rejected_reason is not None:
+        await session.say(
+            "Gracias por comunicarte con Synerjoy. En este momento todas nuestras líneas "
+            "están ocupadas. Por favor intenta nuevamente en unos minutos.",
+            allow_interruptions=False,
         )
-    )
+        await asyncio.sleep(0.5)
+        await ctx.room.disconnect()
+        return
+
+    if state.direction == "inbound":
+        if state.caller_identified:
+            greeting_instructions = (
+                f"Saluda cordialmente como línea entrante diciendo 'Gracias por comunicarte "
+                f"con Synerjoy, habla Camila. Para ayudarte con tu consulta, ¿me confirmas si "
+                f"hablo con {deudor.nombre_deudor} y los últimos cuatro dígitos de tu cédula?' "
+                f"y espera su respuesta."
+            )
+        else:
+            greeting_instructions = (
+                "Saluda cordialmente como línea entrante diciendo 'Gracias por comunicarte "
+                "con Synerjoy, habla Camila. ¿Me compartes tu nombre completo y tu número de "
+                "cédula u obligación para ubicar tu caso?' y espera su respuesta."
+            )
+        await session.generate_reply(instructions=greeting_instructions)
+    else:
+        # En llamadas salientes esperamos brevemente el "aló" del cliente (o detección AMD)
+        # antes de romper el hielo si la línea queda en silencio.
+        hello_wait_s = float(os.getenv("OUTBOUND_HELLO_WAIT_SECONDS", "2.5"))
+        try:
+            await asyncio.wait_for(first_turn_started.wait(), timeout=hello_wait_s)
+        except asyncio.TimeoutError:
+            pass
+
+        if state.amd_result == "machine":
+            return
+
+        if not first_turn_started.is_set():
+            greeting_instructions = (
+                f"Saluda cordialmente diciendo 'Buenas tardes, habla Camila de Synerjoy, "
+                f"¿me comunico con {deudor.nombre_deudor}?' y espera su respuesta."
+            )
+            await session.generate_reply(instructions=greeting_instructions)
 
 
 if __name__ == "__main__":
@@ -518,5 +725,6 @@ if __name__ == "__main__":
             entrypoint_fnc=entrypoint,
             prewarm_fnc=prewarm,
             agent_name=os.getenv("LIVEKIT_AGENT_NAME", "synerjoy-cobranza-agent"),
+            port=int(os.getenv("LIVEKIT_WORKER_PORT", "8082")),
         )
     )
